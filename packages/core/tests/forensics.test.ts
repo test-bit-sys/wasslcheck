@@ -384,5 +384,37 @@ describe('Additional Adversarial Edge Cases', () => {
     expect(report.findings.some((f) => f.code === 'MERCHANT_RIP_MATCHED')).toBe(true);
     expect(report.verdict).toBe('LIKELY_AUTHENTIC');
   });
+
+  it('parses real-world English BaridiMob receipt layout (Amount without DZD, Recipient, External id, Operation date)', async () => {
+    const englishBaridiMobStream = [
+      'BT /F1 11 Tf 1 0 0 1 160 760 Tm (Algeria Poste) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 110 742 Tm (Receipt for operation in the system BaridiMob) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 60 680 Tm (Amount) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 200 680 Tm (800.00) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 60 660 Tm (Operation date:) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 200 660 Tm (29.12.2026 11:06:26) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 60 640 Tm (Recipient:) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 200 640 Tm (00799999000000020091) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 60 620 Tm (Operation type:) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 200 620 Tm (TRANSFER) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 60 600 Tm (External id:) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 200 600 Tm (010000000001) Tj ET',
+      'BT /F1 10 Tf 1 0 0 1 110 80 Tm (Quartier des affaires, 16024, Bab Ezzouar, Algeria) Tj ET',
+    ].join('\n');
+    const pdf = `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >> endobj\n4 0 obj << /Length ${englishBaridiMobStream.length} >>\nstream\n${englishBaridiMobStream}\nendstream\nendobj\n5 0 obj << /Producer (OpenPDF) /CreationDate (D:20261229110630+01'00') /ModDate (D:20261229110630+01'00') >> endobj\n6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\ntrailer << /Size 7 /Root 1 0 R /Info 5 0 R >>\nstartxref\n0\n%%EOF\n`;
+
+    const report = await analyzeReceipt(
+      { fileName: 'baridimob_en.pdf', mimeType: 'application/pdf', bytes: new TextEncoder().encode(pdf) },
+      { expectedReceiverRip: '00799999000000020091', expectedAmountDzd: 800, now: FIXED_NOW }
+    );
+
+    expect(report.extractedFields.issuer).toBe('baridimob');
+    expect(report.extractedFields.operationType).toBe('TRANSFER');
+    expect(report.extractedFields.amountDzd).toBe(800);
+    expect(report.extractedFields.receiverRip).toBe('00799999000000020091');
+    expect(report.extractedFields.transactionId).toBe('010000000001');
+    expect(report.extractedFields.timestampRaw).toBe('29.12.2026 11:06:26');
+    expect(report.verdict).toBe('LIKELY_AUTHENTIC');
+  });
 });
 

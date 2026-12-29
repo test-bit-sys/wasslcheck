@@ -89,8 +89,8 @@ export function parseAlgerianReceiptText(rawText: string): ExtractedReceiptField
   // 2. Detect issuer
   let issuer: ReceiptIssuer = 'unknown';
   if (
-    /baridimob|quartier des affaires|16024.*bab ezzouar|بريدي\s*موب/i.test(text) ||
-    (/alg[eé]rie\s*poste|بريد\s*الجزائر/i.test(text) && /00799999|transfer|virement|تحويل/i.test(text))
+    /baridimob|quartier des affaires|16024.*bab ezzouar|receipt\s+for\s+operation\s+in\s+the\s+system|بريدي\s*موب/i.test(text) ||
+    (/(?:alg[eé]rie|algeria)\s*poste|بريد\s*الجزائر/i.test(text) && /00799999|transfer|virement|تحويل/i.test(text))
   ) {
     issuer = 'baridimob';
   } else if (/satim|code\s*d['’]?autorisation|n°?\s*d['’]?autorisation|cib\s*\/\s*edahabia|e-paiement|carte\s*cib/i.test(text)) {
@@ -143,7 +143,7 @@ export function parseAlgerianReceiptText(rawText: string): ExtractedReceiptField
   }
 
   const receiverMatch = text.match(
-    /(?:vers|to|destinataire|b[eé]n[eé]ficiaire|compte\s+cr[eé]dit[eé]|إلى\s+الحساب|المستلم|المستفيد)\s*[:\-]?\s*([0-9*xX•\s-]{12,26})/i
+    /(?:vers|to|recipient|destinataire|b[eé]n[eé]ficiaire|compte\s+cr[eé]dit[eé]|إلى\s+الحساب|المستلم|المستفيد)\s*[:\-]?\s*([0-9*xX•\s-]{12,26})/i
   );
   if (receiverMatch) {
     const norm = normalizeDigits(receiverMatch[1]);
@@ -236,7 +236,7 @@ export function parseAlgerianReceiptText(rawText: string): ExtractedReceiptField
   // 8. Extract Transaction / External ID
   let transactionId: string | null = null;
   const txRegex =
-    /(?:id(?:entifiant)?(?:\s+externe|\s+de\s+(?:la\s+)?transaction)?|transaction\s*id|n°?\s*op[eé]ration|r[eé]f[eé]rence|رقم\s+(?:العملية|المعاملة|المرجع))\s*[:#\-]?\s*([A-Za-z0-9_-]{6,32})/i;
+    /(?:external\s*id|id(?:entifiant)?(?:\s+externe|\s+de\s+(?:la\s+)?transaction)?|transaction\s*id|n°?\s*op[eé]ration|r[eé]f[eé]rence|رقم\s+(?:العملية|المعاملة|المرجع))\s*[:#\-]?\s*([A-Za-z0-9_-]{6,32})/i;
   const txMatch = text.match(txRegex);
   if (txMatch) {
     transactionId = txMatch[1].trim();
