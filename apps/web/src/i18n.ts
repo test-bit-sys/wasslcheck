@@ -1,19 +1,17 @@
 import type { ForensicVerdict, Locale } from '@wasslcheck/core';
 
 export interface UiStrings {
-  brandName: string;
-  brandSub: string;
+  brandAr: string;
   privacyBadge: string;
   tabInspector: string;
   tabBanking: string;
   tabLedger: string;
   tabGuide: string;
-  heroTitle: string;
-  heroDesc: string;
+  entryTitle: string;
+  entrySubtitle: string;
   dropTitle: string;
   dropSubtitle: string;
   dropButton: string;
-  merchantBoxTitle: string;
   expectedRipLabel: string;
   expectedRipPlaceholder: string;
   expectedAmountLabel: string;
@@ -21,213 +19,247 @@ export interface UiStrings {
   recordReplayLabel: string;
   ocrOptionalLabel: string;
   ocrPlaceholder: string;
-  demoLabTitle: string;
-  demoLabSubtitle: string;
-  demoReplayBtn: string;
-  trustScoreLabel: string;
-  extractedTitle: string;
+  samplesHeading: string;
+  sampleCleanBaridi: string;
+  sampleCleanSatim: string;
+  sampleForgedPdf: string;
+  sampleBadRip: string;
+  sampleTamperedPng: string;
+  sampleReplay: string;
+  trust1: string;
+  trust2: string;
+  trust3: string;
+  newScanBtn: string;
+  exportJsonBtn: string;
+  exportProfileBtn: string;
+  reanalyzeBtn: string;
   findingsTitle: string;
+  receiptSlipTitle: string;
   pdfXrayTitle: string;
   imageElaTitle: string;
   elaOverlayToggle: string;
   elaOpacityLabel: string;
-  exportProfileBtn: string;
-  exportJsonBtn: string;
+  passLabel: string;
+  copyBtn: string;
   copySuccess: string;
   verdictLabels: Record<ForensicVerdict, string>;
   bankingTitle: string;
-  bankingDesc: string;
+  bankingSubtitle: string;
+  ripCardTitle: string;
   ccpInputLabel: string;
   ccpInputPlaceholder: string;
+  feeCardTitle: string;
   feeInputLabel: string;
-  feeTableTitle: string;
   ledgerTitle: string;
-  ledgerDesc: string;
+  ledgerSubtitle: string;
   ledgerEmpty: string;
   ledgerClearBtn: string;
   ledgerExportBtn: string;
   guideTitle: string;
   guideSubtitle: string;
-  noFileYet: string;
-  reanalyzeBtn: string;
+  merchantQuickTitle: string;
 }
 
 export const UI_STRINGS: Record<Locale, UiStrings> = {
   ar: {
-    brandName: 'وصل شيك — WasslCheck',
-    brandSub: 'مختبر التحليل الجنائي المحلي لوصولات الدفع الجزائرية',
-    privacyBadge: '100% محلي • لا يُرفع أي ملف للإنترنت',
-    tabInspector: 'الفاحص الجنائي',
-    tabBanking: 'حاسبة CCP / RIP والعمولات',
-    tabLedger: 'سجل منع التكرار',
-    tabGuide: 'كيف يعمل وإضافة المتصفح',
-    heroTitle: 'اكشف تزوير وصولات بريدي موب وSATIM في ثانية واحدة',
-    heroDesc:
-      'محرك مفتوح المصدر يفحص البنية الداخلية لملفات PDF، مفاتيح RIP/CCP الرياضية، عمولات بريد الجزائر، الخريطة الحرارية لبكسلات لقطات الشاشة (ELA)، وإعادة استخدام نفس الوصل — بالكامل داخل متصفحك.',
-    dropTitle: 'اسحب وصل الدفع هنا (PDF / PNG / JPG) أو اضغط Ctrl+V للصق لقطة شاشة',
-    dropSubtitle: 'يُعالَج الملف داخل ذاكرة جهازك فقط ولا يغادر متصفحك أبداً',
-    dropButton: 'اختيار ملف وصل',
-    merchantBoxTitle: 'مطابقة بيانات التاجر (اختياري — يُحفظ محلياً)',
-    expectedRipLabel: 'رقم RIP أو CCP الخاص بك (المستلم)',
-    expectedRipPlaceholder: 'مثال: 00799999000000020091 أو 200',
-    expectedAmountLabel: 'المبلغ المتوقع للطلبية (دج)',
-    expectedAmountPlaceholder: 'مثال: 15000',
-    recordReplayLabel: 'تسجيل بصمة الوصل المشفّرة في سجل منع التكرار تلقائياً',
-    ocrOptionalLabel: 'نص إضافي / OCR (اختياري عند فحص لقطات الشاشة)',
-    ocrPlaceholder: 'يمكنك لصق النص المستخرج من لقطة الشاشة هنا لفحص الـ RIP والعمولة أيضاً...',
-    demoLabTitle: 'مختبر التجربة الفورية (وصولات اختبار اصطناعية جاهزة)',
-    demoLabSubtitle: 'اضغط على أي نموذج لمشاهدة كيف يصطاد المحرّك التزوير الحقيقي في PDF ولقطات الشاشة:',
-    demoReplayBtn: 'تجربة هجوم إعادة استخدام نفس الوصل (Replay Attack)',
-    trustScoreLabel: 'درجة الثقة الجنائية',
-    extractedTitle: 'البيانات المستخرجة من الوصل',
+    brandAr: 'وصل شيك',
+    privacyBadge: 'محلي 100% — بدون رفع',
+    tabInspector: 'فحص الوصل',
+    tabBanking: 'حاسبة RIP والعمولات',
+    tabLedger: 'سجل التكرار',
+    tabGuide: 'إضافة المتصفح',
+    entryTitle: 'تحقق من صحة وصل الدفع قبل تأكيد الطلب',
+    entrySubtitle:
+      'فحص جنائي فوري لوصولات BaridiMob وECCP وSATIM — يكشف تعديلات PDF، أخطاء العمولات، وتكرار الوصل داخل متصفحك فقط.',
+    dropTitle: 'اسحب وصل الدفع هنا (PDF أو لقطة شاشة)',
+    dropSubtitle: 'أو اضغط Ctrl+V مباشرة للصق صورة من واتساب أو ماسنجر',
+    dropButton: 'اختيار ملف وصل (PDF أو صورة)',
+    expectedRipLabel: 'رقم RIP الخاص بك للمطابقة (اختياري)',
+    expectedRipPlaceholder: '00799999000000020091 أو رقم CCP مثل 200',
+    expectedAmountLabel: 'المبلغ المتوقع (دج)',
+    expectedAmountPlaceholder: '15000',
+    recordReplayLabel: 'حفظ البصمة المشفّرة في سجل منع التكرار المحلي',
+    ocrOptionalLabel: 'إرفاق نص OCR يدوياً (اختياري للقطات الشاشة)',
+    ocrPlaceholder: 'الصق النص المستخرج من الصورة لفحص الـ RIP والعمولة أيضاً...',
+    samplesHeading: 'أو جرّب الفحص فوراً بنموذج اختبار جاهز:',
+    sampleCleanBaridi: 'وصل BaridiMob سليم',
+    sampleCleanSatim: 'وصل SATIM سليم',
+    sampleForgedPdf: 'وصل مزوّر (iLovePDF)',
+    sampleBadRip: 'RIP خاطئ وفوق السقف',
+    sampleTamperedPng: 'لقطة شاشة (Photoshop)',
+    sampleReplay: 'محاكاة تكرار وصل',
+    trust1: 'فحص البايتات الخام PDF وخريطة ELA',
+    trust2: 'تدقيق RIP Mod-97 وعمولات بريد الجزائر',
+    trust3: 'تشفير محلي 100% — لا يُرفع أي ملف',
+    newScanBtn: 'فحص وصل جديد',
+    exportJsonBtn: 'تصدير JSON',
+    exportProfileBtn: 'بصمة GitHub مجهولة',
+    reanalyzeBtn: 'تحديث الفحص',
     findingsTitle: 'التقرير الجنائي التفصيلي',
-    pdfXrayTitle: 'الأشعة السينية لبنية ملف PDF (X-Ray)',
-    imageElaTitle: 'الفحص البصري والخريطة الحرارية للتلاعب (ELA Heatmap)',
+    receiptSlipTitle: 'بيانات الوصل المستخرجة',
+    pdfXrayTitle: 'الأشعة السينية لبنية ملف PDF',
+    imageElaTitle: 'الفحص البصري والخريطة الحرارية ELA',
     elaOverlayToggle: 'إظهار طبقة الخريطة الحرارية ELA',
-    elaOpacityLabel: 'شفافية الطبقة',
-    exportProfileBtn: 'تصدير بصمة مجهولة للـ GitHub (بدون بيانات شخصية)',
-    exportJsonBtn: 'تحميل التقرير JSON',
-    copySuccess: 'تم النسخ بنجاح!',
+    elaOpacityLabel: 'الشفافية',
+    passLabel: 'سليم',
+    copyBtn: 'نسخ RIP',
+    copySuccess: 'تم النسخ إلى الحافظة',
     verdictLabels: {
       LIKELY_AUTHENTIC: 'متسق وسليم جنائياً',
       NEEDS_MANUAL_CHECK: 'يتطلب مراجعة يدوية',
-      SUSPICIOUS: 'مشبوه — يُرجى الحذر الشديد',
-      LIKELY_FORGED: 'خطر حرج — تزوير أو تكرار مرجّح جداً',
+      SUSPICIOUS: 'مشبوه — تحذير',
+      LIKELY_FORGED: 'تزوير أو تكرار مرجّح جداً',
     },
-    bankingTitle: 'حاسبة ومدقق CCP / RIP / RIB وعمولات BaridiMob',
-    bankingDesc:
-      'تحقق من صحة أي رقم RIP أو RIB جزائري (خوارزمية بنك الجزائر Modulo 97)، أو حوّل رقم CCP إلى RIP كامل مع حساب عمولة بريدي موب الرسمية.',
-    ccpInputLabel: 'أدخل رقم CCP (حتى 10 أرقام) أو رقم RIP/RIB كامل (20 رقماً)',
-    ccpInputPlaceholder: 'مثال: 200 أو 00799999000000020091',
-    feeInputLabel: 'المبلغ المحوّل عبر BaridiMob (دج)',
-    feeTableTitle: 'جدول عمولات تحويلات BaridiMob الرسمية (بريد الجزائر)',
-    ledgerTitle: 'سجل منع التكرار المحلي (Privacy-Preserving Replay Ledger)',
-    ledgerDesc:
-      'يُخزّن هذا السجل بصمات SHA-256 مشفّرة وبصمات dHash بصرية فقط داخل متصفحك (بدون أي اسم أو رقم RIP أو مبلغ) لاكتشاف المحتالين الذين يرسلون نفس الوصل الحقيقي أكثر من مرة.',
-    ledgerEmpty: 'السجل فارغ حالياً. فعّل خيار التسجيل التلقائي عند فحص أول وصل.',
-    ledgerClearBtn: 'مسح السجل المحلي',
-    ledgerExportBtn: 'تصدير السجل JSON',
-    guideTitle: 'البنية الهندسية ذات الطبقات الأربع + إضافة المتصفح',
-    guideSubtitle: 'كيف تحمي متجرك الإلكتروني أو عملك الحر في الجزائر باستخدام WasslCheck',
-    noFileYet: 'اختر وصلاً من جهازك أو جرّب أحد النماذج الجاهزة أعلاه لبدء الفحص الجنائي.',
-    reanalyzeBtn: 'إعادة الفحص بهذه الإعدادات',
+    bankingTitle: 'مدقّق الحسابات البريدية والبنكية الجزائرية',
+    bankingSubtitle:
+      'تحقق من صحة أي RIP/RIB عبر خوارزمية بنك الجزائر Modulo 97، أو احسب عمولة تحويل BaridiMob الرسمية.',
+    ripCardTitle: 'مدقّق رقم RIP / RIB ومحوّل CCP',
+    ccpInputLabel: 'أدخل رقم CCP (حتى 10 أرقام) أو RIP/RIB كامل (20 رقماً)',
+    ccpInputPlaceholder: '00799999000000020091 أو 200',
+    feeCardTitle: 'حاسبة وجدول عمولات BaridiMob الرسمية',
+    feeInputLabel: 'المبلغ المحوّل (دج)',
+    ledgerTitle: 'سجل منع التكرار المحلي',
+    ledgerSubtitle:
+      'يُخزّن بصمات SHA-256 مشفّرة وبصمات dHash بصرية فقط داخل متصفحك (بدون أي أسماء أو أرقام RIP) لكشف الوصولات المعاد استخدامها.',
+    ledgerEmpty: 'السجل المحلي فارغ حالياً. فعّل خيار الحفظ التلقائي عند فحص وصل.',
+    ledgerClearBtn: 'مسح السجل',
+    ledgerExportBtn: 'تصدير JSON',
+    guideTitle: 'البنية الجنائية وإضافة المتصفح',
+    guideSubtitle: 'كيف يعمل WasslCheck محلياً لحماية متجرك في الجزائر على الويب وWhatsApp Web وسطر الأوامر.',
+    merchantQuickTitle: 'إعدادات مطابقة التاجر',
   },
   fr: {
-    brandName: 'WasslCheck (وصل شيك)',
-    brandSub: 'Laboratoire forensique local pour reçus de paiement algériens',
-    privacyBadge: '100% Local • Zéro envoi serveur',
-    tabInspector: 'Inspecteur Forensique',
-    tabBanking: 'Calculateur CCP / RIP & Frais',
-    tabLedger: 'Registre Anti-Rejeu',
-    tabGuide: 'Architecture & Extension',
-    heroTitle: 'Détectez les faux reçus BaridiMob & SATIM en une seconde',
-    heroDesc:
-      'Moteur open-source analysant la structure binaire PDF, les clés RIP/CCP Modulo 97, le barème des frais Algérie Poste, la carte thermique ELA des captures et la réutilisation de reçus — 100% dans votre navigateur.',
-    dropTitle: 'Glissez un reçu (PDF / PNG / JPG) ou faites Ctrl+V pour coller une capture',
-    dropSubtitle: 'Traitement strictement local en mémoire — vos fichiers ne quittent jamais votre appareil',
-    dropButton: 'Choisir un fichier',
-    merchantBoxTitle: 'Vérification marchand (optionnel — sauvegardé localement)',
-    expectedRipLabel: 'Votre RIP ou CCP bénéficiaire',
-    expectedRipPlaceholder: 'Ex : 00799999000000020091 ou 200',
+    brandAr: 'WasslCheck',
+    privacyBadge: '100% Local — Zéro upload',
+    tabInspector: 'Inspecteur',
+    tabBanking: 'RIP & Frais',
+    tabLedger: 'Anti-Rejeu',
+    tabGuide: 'Extension & CLI',
+    entryTitle: 'Vérifiez vos reçus de paiement avant d’expédier',
+    entrySubtitle:
+      'Analyse forensique locale des reçus BaridiMob, ECCP et SATIM : structure binaire PDF, commissions Algérie Poste, carte thermique ELA et anti-rejeu.',
+    dropTitle: 'Glissez un reçu ici (PDF ou capture d’écran)',
+    dropSubtitle: 'Ou faites Ctrl+V pour coller une capture depuis WhatsApp ou Messenger',
+    dropButton: 'Choisir un reçu (PDF ou image)',
+    expectedRipLabel: 'Votre RIP bénéficiaire (optionnel)',
+    expectedRipPlaceholder: '00799999000000020091 ou CCP ex: 200',
     expectedAmountLabel: 'Montant attendu (DZD)',
-    expectedAmountPlaceholder: 'Ex : 15000',
-    recordReplayLabel: 'Enregistrer automatiquement l’empreinte salée dans le registre anti-rejeu',
+    expectedAmountPlaceholder: '15000',
+    recordReplayLabel: 'Enregistrer l’empreinte salée dans le registre anti-rejeu',
     ocrOptionalLabel: 'Texte OCR optionnel (pour captures d’écran)',
-    ocrPlaceholder: 'Collez ici le texte extrait de la capture pour vérifier RIP et frais...',
-    demoLabTitle: 'Laboratoire de démo instantanée (spécimens synthétiques)',
-    demoLabSubtitle: 'Cliquez sur un spécimen pour tester chaque couche de détection forensique :',
-    demoReplayBtn: 'Simuler une attaque par rejeu (même reçu envoyé 2 fois)',
-    trustScoreLabel: 'Score de confiance',
-    extractedTitle: 'Champs algériens extraits',
-    findingsTitle: 'Constats forensiques détaillés',
-    pdfXrayTitle: 'Rayons X de la structure PDF',
+    ocrPlaceholder: 'Collez le texte extrait de la capture pour valider RIP et frais...',
+    samplesHeading: 'Ou testez immédiatement avec un spécimen synthétique :',
+    sampleCleanBaridi: 'BaridiMob authentique',
+    sampleCleanSatim: 'SATIM CIB valide',
+    sampleForgedPdf: 'Falsifié (iLovePDF)',
+    sampleBadRip: 'RIP invalide / hors plafond',
+    sampleTamperedPng: 'Capture (Photoshop)',
+    sampleReplay: 'Simulation rejeu',
+    trust1: 'Inspection PDF brute & carte ELA',
+    trust2: 'Clés RIP Mod-97 & barème Algérie Poste',
+    trust3: '100% local — aucun fichier envoyé',
+    newScanBtn: 'Nouveau reçu',
+    exportJsonBtn: 'Exporter JSON',
+    exportProfileBtn: 'Profil GitHub anonymisé',
+    reanalyzeBtn: 'Ré-analyser',
+    findingsTitle: 'Rapport forensique détaillé',
+    receiptSlipTitle: 'Données extraites du reçu',
+    pdfXrayTitle: 'Structure interne PDF (X-Ray)',
     imageElaTitle: 'Analyse visuelle & Carte thermique ELA',
-    elaOverlayToggle: 'Afficher la superposition thermique ELA',
+    elaOverlayToggle: 'Afficher la carte thermique ELA',
     elaOpacityLabel: 'Opacité',
-    exportProfileBtn: 'Exporter profil anonymisé GitHub (zéro PII)',
-    exportJsonBtn: 'Télécharger rapport JSON',
-    copySuccess: 'Copié !',
+    passLabel: 'Valide',
+    copyBtn: 'Copier RIP',
+    copySuccess: 'Copié dans le presse-papiers',
     verdictLabels: {
       LIKELY_AUTHENTIC: 'Cohérent & intègre',
-      NEEDS_MANUAL_CHECK: 'Vérification manuelle requise',
-      SUSPICIOUS: 'Suspect — Prudence requise',
-      LIKELY_FORGED: 'Risque critique — Falsification / Rejeu probable',
+      NEEDS_MANUAL_CHECK: 'Vérification manuelle',
+      SUSPICIOUS: 'Suspect — Prudence',
+      LIKELY_FORGED: 'Falsification / Rejeu probable',
     },
-    bankingTitle: 'Validateur CCP / RIP / RIB & Barème BaridiMob',
-    bankingDesc:
-      'Vérifiez la clé Modulo 97 (Banque d’Algérie) de tout RIB/RIP, convertissez un CCP en RIP 20 chiffres et vérifiez les frais officiels BaridiMob.',
-    ccpInputLabel: 'Compte CCP (≤10 chiffres) ou RIP/RIB complet (20 chiffres)',
-    ccpInputPlaceholder: 'Ex : 200 ou 00799999000000020091',
-    feeInputLabel: 'Montant du virement BaridiMob (DZD)',
-    feeTableTitle: 'Barème officiel des commissions BaridiMob (Algérie Poste)',
-    ledgerTitle: 'Registre local anti-rejeu (sans données personnelles)',
-    ledgerDesc:
-      'Stocke uniquement des empreintes SHA-256 salées et des dHash visuels dans votre navigateur pour bloquer les reçus réutilisés.',
-    ledgerEmpty: 'Le registre est vide. Activez l’enregistrement lors de votre première inspection.',
-    ledgerClearBtn: 'Vider le registre',
+    bankingTitle: 'Validateur RIB / RIP & Barème BaridiMob',
+    bankingSubtitle:
+      'Vérifiez la clé Modulo 97 Banque d’Algérie de tout RIP/RIB et le barème officiel des commissions BaridiMob.',
+    ripCardTitle: 'Validateur RIP / RIB & Convertisseur CCP',
+    ccpInputLabel: 'Compte CCP (≤10 chiffres) ou RIP/RIB (20 chiffres)',
+    ccpInputPlaceholder: '00799999000000020091 ou 200',
+    feeCardTitle: 'Barème officiel des commissions BaridiMob',
+    feeInputLabel: 'Montant du virement (DZD)',
+    ledgerTitle: 'Registre local anti-rejeu',
+    ledgerSubtitle:
+      'Conserve uniquement des empreintes SHA-256 salées et dHash visuels (aucune donnée personnelle) dans votre navigateur.',
+    ledgerEmpty: 'Le registre est vide. Activez l’enregistrement automatique lors d’un scan.',
+    ledgerClearBtn: 'Vider',
     ledgerExportBtn: 'Exporter JSON',
-    guideTitle: 'Architecture en 4 couches & Extension navigateur',
-    guideSubtitle: 'Protégez votre boutique e-commerce ou activité freelance en Algérie avec WasslCheck',
-    noFileYet: 'Importez un reçu ou sélectionnez un spécimen de démo ci-dessus.',
-    reanalyzeBtn: 'Ré-analyser avec ces paramètres',
+    guideTitle: 'Architecture forensique & Extension',
+    guideSubtitle: 'Intégrez WasslCheck dans votre navigateur (WhatsApp Web / Messenger) ou en ligne de commande.',
+    merchantQuickTitle: 'Paramètres marchand',
   },
   en: {
-    brandName: 'WasslCheck (وصل شيك)',
-    brandSub: '100% Local Forensic Studio for Algerian Payment Receipts',
-    privacyBadge: '100% Local • Zero Cloud Upload',
-    tabInspector: 'Forensic Inspector',
-    tabBanking: 'CCP / RIP & Fee Lab',
+    brandAr: 'WasslCheck',
+    privacyBadge: '100% Local — Zero Upload',
+    tabInspector: 'Inspector',
+    tabBanking: 'RIP & Fees',
     tabLedger: 'Replay Ledger',
-    tabGuide: 'How It Works & Extension',
-    heroTitle: 'Catch Forged BaridiMob & SATIM Receipts in Under a Second',
-    heroDesc:
-      'Open-source forensic engine inspecting raw PDF structure, Algerian Mod-97 RIP/CCP math, Algérie Poste fee schedules, screenshot ELA heatmaps, and receipt replays — 100% inside your browser.',
-    dropTitle: 'Drop a payment receipt (PDF / PNG / JPG) or press Ctrl+V to paste a screenshot',
-    dropSubtitle: 'Analyzed purely in browser memory — your financial files never leave your device',
-    dropButton: 'Choose Receipt File',
-    merchantBoxTitle: 'Merchant Cross-Check (optional — stored locally)',
-    expectedRipLabel: 'Your Merchant RIP or CCP',
-    expectedRipPlaceholder: 'e.g. 00799999000000020091 or 200',
-    expectedAmountLabel: 'Expected Order Amount (DZD)',
-    expectedAmountPlaceholder: 'e.g. 15000',
-    recordReplayLabel: 'Auto-record salted fingerprint in local Replay Ledger',
-    ocrOptionalLabel: 'Optional OCR text (for screenshot banking validation)',
-    ocrPlaceholder: 'Paste OCR text extracted from a screenshot to also verify RIP & fee math...',
-    demoLabTitle: 'Instant Forensic Demo Lab (Synthetic Test Specimens)',
-    demoLabSubtitle: 'Click any synthetic specimen to see all forensic layers in action:',
-    demoReplayBtn: 'Simulate Replay Attack (Submit Same Genuine Receipt Twice)',
-    trustScoreLabel: 'Forensic Trust Score',
-    extractedTitle: 'Extracted Algerian Payment Fields',
-    findingsTitle: 'Explainable Forensic Findings',
+    tabGuide: 'Extension & CLI',
+    entryTitle: 'Verify Algerian payment receipts before you ship',
+    entrySubtitle:
+      'Instant client-side forensics for BaridiMob, ECCP & SATIM receipts — inspecting raw PDF internals, Mod-97 RIPs, official fees, ELA heatmaps, and replays.',
+    dropTitle: 'Drop a payment receipt here (PDF or screenshot)',
+    dropSubtitle: 'Or press Ctrl+V to paste a screenshot directly from WhatsApp or Messenger',
+    dropButton: 'Choose Receipt (PDF or Image)',
+    expectedRipLabel: 'Your Merchant RIP (optional)',
+    expectedRipPlaceholder: '00799999000000020091 or CCP e.g. 200',
+    expectedAmountLabel: 'Expected Amount (DZD)',
+    expectedAmountPlaceholder: '15000',
+    recordReplayLabel: 'Record salted fingerprint in local Replay Ledger',
+    ocrOptionalLabel: 'Optional OCR text (for screenshot banking checks)',
+    ocrPlaceholder: 'Paste text extracted from a screenshot to also verify RIP & fee math...',
+    samplesHeading: 'Or test immediately with a synthetic specimen:',
+    sampleCleanBaridi: 'Clean BaridiMob PDF',
+    sampleCleanSatim: 'Clean SATIM CIB',
+    sampleForgedPdf: 'Forged (iLovePDF)',
+    sampleBadRip: 'Invalid RIP / Over-limit',
+    sampleTamperedPng: 'Edited (Photoshop)',
+    sampleReplay: 'Replay Attack Demo',
+    trust1: 'Raw PDF internals & ELA heatmap',
+    trust2: 'Mod-97 RIP & Algérie Poste fees',
+    trust3: '100% local — zero server upload',
+    newScanBtn: 'New Scan',
+    exportJsonBtn: 'Export JSON',
+    exportProfileBtn: 'PII-Free GitHub Profile',
+    reanalyzeBtn: 'Re-analyze',
+    findingsTitle: 'Detailed Forensic Report',
+    receiptSlipTitle: 'Extracted Receipt Data',
     pdfXrayTitle: 'PDF Structural X-Ray',
-    imageElaTitle: 'Visual Pixel Forensics & ELA Heatmap',
-    elaOverlayToggle: 'Show ELA Tamper Heatmap Overlay',
-    elaOpacityLabel: 'Overlay Opacity',
-    exportProfileBtn: 'Export PII-Free GitHub Profile JSON',
-    exportJsonBtn: 'Download JSON Report',
-    copySuccess: 'Copied!',
+    imageElaTitle: 'Visual Forensics & ELA Heatmap',
+    elaOverlayToggle: 'Show ELA Heatmap Overlay',
+    elaOpacityLabel: 'Opacity',
+    passLabel: 'Pass',
+    copyBtn: 'Copy RIP',
+    copySuccess: 'Copied to clipboard',
     verdictLabels: {
       LIKELY_AUTHENTIC: 'Likely Authentic',
-      NEEDS_MANUAL_CHECK: 'Needs Manual Verification',
-      SUSPICIOUS: 'Suspicious — High Caution',
-      LIKELY_FORGED: 'Critical Risk — Likely Forged / Replayed',
+      NEEDS_MANUAL_CHECK: 'Needs Manual Check',
+      SUSPICIOUS: 'Suspicious — Caution',
+      LIKELY_FORGED: 'Likely Forged / Replayed',
     },
-    bankingTitle: 'Algerian CCP / RIP / RIB Validator & BaridiMob Fee Calculator',
-    bankingDesc:
-      'Verify any 20-digit Algerian RIB/RIP using Bank of Algeria Mod-97 rules, convert classic CCP accounts to RIP, and inspect official BaridiMob transfer fees.',
-    ccpInputLabel: 'Enter CCP Account (1–10 digits) or Full 20-Digit RIP/RIB',
-    ccpInputPlaceholder: 'e.g. 200 or 00799999000000020091',
-    feeInputLabel: 'BaridiMob Transfer Amount (DZD)',
-    feeTableTitle: 'Official Algérie Poste BaridiMob P2P Commission Brackets',
-    ledgerTitle: 'Privacy-Preserving Local Replay Ledger',
-    ledgerDesc:
-      'Stores strictly salted SHA-256 transaction hashes and 64-bit visual dHashes in localStorage — zero PII — to catch reused genuine receipts.',
+    bankingTitle: 'Algerian CCP / RIP Validator & BaridiMob Fees',
+    bankingSubtitle:
+      'Validate any 20-digit Algerian RIB/RIP via Bank of Algeria Mod-97 rules and check official BaridiMob transfer commissions.',
+    ripCardTitle: 'RIP / RIB Validator & CCP Converter',
+    ccpInputLabel: 'CCP Account (1–10 digits) or 20-Digit RIP/RIB',
+    ccpInputPlaceholder: '00799999000000020091 or 200',
+    feeCardTitle: 'Official BaridiMob P2P Commission Table',
+    feeInputLabel: 'Transfer Amount (DZD)',
+    ledgerTitle: 'Local Privacy-Preserving Replay Ledger',
+    ledgerSubtitle:
+      'Stores strictly salted SHA-256 transaction hashes and visual dHashes in localStorage — zero PII.',
     ledgerEmpty: 'Ledger is empty. Enable auto-record while inspecting a receipt.',
-    ledgerClearBtn: 'Clear Local Ledger',
+    ledgerClearBtn: 'Clear',
     ledgerExportBtn: 'Export JSON',
-    guideTitle: '4-Layer Forensic Architecture & Browser Extension',
-    guideSubtitle: 'Defend your Algerian e-commerce store or freelance business with zero cloud lock-in',
-    noFileYet: 'Upload a receipt file or click any synthetic specimen above to start.',
-    reanalyzeBtn: 'Re-Analyze With Current Settings',
+    guideTitle: '4-Layer Architecture & Browser Extension',
+    guideSubtitle: 'Run WasslCheck directly on WhatsApp Web / Messenger or automate verification via CLI.',
+    merchantQuickTitle: 'Merchant Cross-Check',
   },
 };

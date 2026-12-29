@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>WasslCheck — فحص الوصل محلياً</title>
+    <title>وصل شيك — WasslCheck</title>
     <style>
       body {
         margin: 0;
         width: 420px;
-        min-height: 520px;
-        background: #07110e;
-        color: #ecf6f1;
+        min-height: 500px;
+        background: #f7f7f5;
+        color: #111315;
         font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
         padding: 14px;
         box-sizing: border-box;
@@ -21,45 +21,55 @@
         justify-content: space-between;
         margin-bottom: 12px;
         padding-bottom: 10px;
-        border-bottom: 1px solid #1e3b31;
+        border-bottom: 1px solid #e6e6e2;
       }
       .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
         font-weight: 700;
-        font-size: 1rem;
-        color: #10b981;
+        font-size: 0.96rem;
+        color: #111315;
       }
       .pill {
         font-size: 0.72rem;
-        background: rgba(16, 185, 129, 0.14);
-        color: #10b981;
-        border: 1px solid #2d5949;
+        background: #ecf5f2;
+        color: #0b5d47;
+        border: 1px solid #b7e1d3;
         border-radius: 999px;
         padding: 3px 9px;
+        font-weight: 600;
       }
       .box {
-        background: #11241e;
-        border: 1px solid #1e3b31;
+        background: #ffffff;
+        border: 1px solid #e6e6e2;
         border-radius: 12px;
         padding: 12px;
-        margin-bottom: 12px;
+        margin-bottom: 10px;
       }
       .drop {
-        border: 2px dashed #2d5949;
+        border: 1.5px dashed #cfd2cc;
         border-radius: 10px;
         padding: 16px 10px;
         text-align: center;
         cursor: pointer;
-        font-size: 0.85rem;
+        font-size: 0.84rem;
+        color: #111315;
+        background: #f7f7f5;
+      }
+      .drop:hover {
+        border-color: #0b5d47;
+        background: #ecf5f2;
       }
       input[type='text'] {
         width: 100%;
         box-sizing: border-box;
         padding: 8px 10px;
         border-radius: 8px;
-        border: 1px solid #1e3b31;
-        background: #091512;
-        color: #ecf6f1;
-        font-family: monospace;
+        border: 1px solid #e6e6e2;
+        background: #f7f7f5;
+        color: #111315;
+        font-family: ui-monospace, monospace;
         direction: ltr;
         margin-top: 6px;
       }
@@ -67,37 +77,32 @@
         padding: 12px;
         border-radius: 10px;
         margin-bottom: 10px;
-        font-size: 0.88rem;
+        font-size: 0.86rem;
       }
-      .v-ok { background: rgba(16, 185, 129, 0.16); border: 1px solid #10b981; }
-      .v-warn { background: rgba(245, 158, 11, 0.16); border: 1px solid #f59e0b; }
-      .v-bad { background: rgba(239, 68, 68, 0.18); border: 1px solid #ef4444; }
+      .v-ok { background: #ecf5f2; border: 1px solid #b7e1d3; color: #0b5d47; }
+      .v-warn { background: #fffbeb; border: 1px solid #fde68a; color: #b45309; }
+      .v-bad { background: #fef2f2; border: 1px solid #fecaca; color: #c81e1e; }
       .finding {
-        padding: 8px 10px;
-        border-radius: 8px;
-        background: #091512;
-        border: 1px solid #1e3b31;
-        margin-bottom: 7px;
+        padding: 9px 0;
+        border-top: 1px solid #e6e6e2;
         font-size: 0.8rem;
       }
-      .finding strong { display: block; margin-bottom: 3px; }
-      .muted { color: #93b3a6; font-size: 0.78rem; }
-      .btn {
-        background: #10b981;
-        color: #fff;
-        border: none;
-        border-radius: 8px;
-        padding: 7px 12px;
-        cursor: pointer;
-        font-weight: 600;
-        font-family: inherit;
-      }
+      .finding:first-child { border-top: none; padding-top: 0; }
+      .finding strong { display: block; margin-bottom: 2px; color: #111315; }
+      .muted { color: #5b616a; font-size: 0.77rem; }
     </style>
   </head>
   <body>
     <div class="head">
-      <div class="brand">🛡️ وصل شيك — WasslCheck</div>
-      <span class="pill">100% محلي</span>
+      <div class="brand">
+        <svg width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="32" height="32" rx="8" fill="#0B5D47"/>
+          <path d="M10 9.5C10 8.67 10.67 8 11.5 8H20.5C21.33 8 22 8.67 22 9.5V23.2L19.5 21.5L17 23.2L14.5 21.5L12 23.2L10 21.8V9.5Z" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M13.2 14.8L15.1 16.7L19 12.6" stroke="#E0AD38" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>وصل شيك — WasslCheck</span>
+      </div>
+      <span class="pill">محلي 100%</span>
     </div>
 
     <div class="box">

@@ -1,5 +1,4 @@
 import {
-  ALL_SYNTHETIC_FIXTURE_IDS,
   analyzeReceipt,
   buildAnonymizedPdfProfile,
   ccpToRip,
@@ -16,6 +15,7 @@ import {
   type Locale,
   type SyntheticFixtureId,
 } from '@wasslcheck/core';
+import { ICONS } from './icons.js';
 import { UI_STRINGS } from './i18n.js';
 import './styles.css';
 
@@ -33,7 +33,7 @@ const replayStore = new LocalStorageReplayStore('wasslcheck:replay-ledger:v1');
 
 const state: {
   locale: Locale;
-  theme: 'dark' | 'light';
+  theme: 'light' | 'dark';
   tab: TabId;
   expectedRip: string;
   expectedAmount: string;
@@ -48,7 +48,7 @@ const state: {
   toastMessage: string | null;
 } = {
   locale: 'ar',
-  theme: 'dark',
+  theme: (loadSavedSetting('wasslcheck:theme', 'light') as 'light' | 'dark') === 'dark' ? 'dark' : 'light',
   tab: 'inspector',
   expectedRip: loadSavedSetting('wasslcheck:merchant-rip', '00799999000000020091'),
   expectedAmount: loadSavedSetting('wasslcheck:expected-amount', ''),
@@ -189,7 +189,6 @@ async function simulateReplayAttackDemo(): Promise<void> {
     bytes: fixture.bytes,
   };
 
-  // First submission 2 hours earlier (legitimate)
   await analyzeReceipt(
     { fileName: 'order_101_receipt.pdf', mimeType: fixture.mimeType, bytes: fixture.bytes },
     {
@@ -202,7 +201,6 @@ async function simulateReplayAttackDemo(): Promise<void> {
     }
   );
 
-  // Second submission right now -> CAUGHT!
   state.report = await analyzeReceipt(
     { fileName: 'order_108_reused_receipt.pdf', mimeType: fixture.mimeType, bytes: fixture.bytes },
     {
@@ -213,6 +211,13 @@ async function simulateReplayAttackDemo(): Promise<void> {
       replayLabel: 'Order #108',
     }
   );
+  render();
+}
+
+function resetInspector(): void {
+  state.loadedFile = null;
+  state.report = null;
+  state.ocrText = '';
   render();
 }
 
@@ -238,13 +243,11 @@ function drawElaCanvas(): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  // Draw original screenshot pixels
   const imgData = new ImageData(new Uint8ClampedArray(data), width, height);
   ctx.putImageData(imgData, 0, 0);
 
   if (!state.showElaOverlay) return;
 
-  // Render smooth thermal ELA heatmap over suspicious cells
   const cellW = width / heatmap.gridWidth;
   const cellH = height / heatmap.gridHeight;
 
@@ -254,16 +257,15 @@ function drawElaCanvas(): void {
       const score = heatmap.cells[gy * heatmap.gridWidth + gx];
       if (score <= 0.08) continue;
 
-      const alpha = Math.min(0.9, score * state.elaOpacity);
-      // Color ramp: amber -> orange -> forensic crimson
-      const r = 255;
-      const g = Math.round(Math.max(20, 220 * (1 - score)));
-      const b = Math.round(30 * (1 - score));
+      const alpha = Math.min(0.88, score * state.elaOpacity);
+      const r = 230;
+      const g = Math.round(Math.max(24, 190 * (1 - score)));
+      const b = Math.round(28 * (1 - score));
       ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
       ctx.fillRect(gx * cellW, gy * cellH, Math.ceil(cellW), Math.ceil(cellH));
 
       if (score >= 0.72) {
-        ctx.strokeStyle = `rgba(255, 45, 45, ${Math.min(1, state.elaOpacity + 0.2)})`;
+        ctx.strokeStyle = `rgba(200, 30, 30, ${Math.min(1, state.elaOpacity + 0.2)})`;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(gx * cellW + 0.5, gy * cellH + 0.5, cellW - 1, cellH - 1);
       }
@@ -272,276 +274,360 @@ function drawElaCanvas(): void {
   ctx.restore();
 }
 
-function renderGaugeSvg(score: number): string {
-  const radius = 39;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - score / 100);
-  const stroke =
-    score >= 85 ? '#10b981' : score >= 65 ? '#f59e0b' : '#ef4444';
-
-  return `
-    <div class="gauge-wrap">
-      <svg width="96" height="96" viewBox="0 0 96 96">
-        <circle cx="48" cy="48" r="${radius}" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="8" />
-        <circle
-          cx="48" cy="48" r="${radius}" fill="none"
-          stroke="${stroke}" stroke-width="8" stroke-linecap="round"
-          stroke-dasharray="${circumference.toFixed(1)}"
-          stroke-dashoffset="${dashOffset.toFixed(1)}"
-          transform="rotate(-90 48 48)"
-        />
-      </svg>
-      <div class="gauge-label">
-        <span>${score}</span>
-        <small class="ltr-tag">/ 100</small>
-      </div>
-    </div>
-  `;
+function findingIconSvg(sev: ForensicFinding['severity']): string {
+  if (sev === 'critical' || sev === 'high') return ICONS.alertCircle;
+  if (sev === 'medium' || sev === 'low') return ICONS.alertTriangle;
+  if (sev === 'pass') return ICONS.checkCircle;
+  return ICONS.infoCircle;
 }
 
-function renderFindingBadge(f: ForensicFinding): string {
-  const cls =
-    f.severity === 'critical' || f.severity === 'high'
-      ? 'badge-danger'
-      : f.severity === 'medium' || f.severity === 'low'
-        ? 'badge-warn'
-        : f.severity === 'pass'
-          ? 'badge-pass'
-          : 'badge-info';
-  const penalty = f.penalty > 0 ? ` (-${f.penalty})` : '';
-  return `<span class="demo-badge ${cls}">${esc(f.severity.toUpperCase())}${penalty}</span>`;
-}
-
-function renderInspectorTab(): string {
+function renderEntryView(): string {
   const t = UI_STRINGS[state.locale];
-  const report = state.report;
-
-  const demoCardsHtml = ALL_SYNTHETIC_FIXTURE_IDS.map((id) => {
-    const fx = getSyntheticFixture(id);
-    const isDanger = id.includes('forged') || id.includes('invalid') || id.includes('tampered');
-    const desc =
-      state.locale === 'ar'
-        ? fx.descriptionAr
-        : state.locale === 'fr'
-          ? fx.descriptionFr
-          : fx.descriptionEn;
-    const badgeText = isDanger
-      ? state.locale === 'ar'
-        ? 'مزوّر / خطر'
-        : state.locale === 'fr'
-          ? 'Falsifié'
-          : 'Tampered'
-      : state.locale === 'ar'
-        ? 'سليم'
-        : state.locale === 'fr'
-          ? 'Intègre'
-          : 'Clean';
-
-    return `
-      <button type="button" class="demo-card ${isDanger ? 'danger-demo' : ''}" data-demo-id="${id}">
-        <span class="demo-badge ${isDanger ? 'badge-danger' : 'badge-pass'}">${badgeText}</span>
-        <strong class="mono">${esc(fx.fileName)}</strong>
-        <span>${esc(desc)}</span>
-      </button>
-    `;
-  }).join('');
-
-  let reportHtml = `
-    <div class="card" style="text-align:center; padding: 38px 20px; color: var(--text-muted);">
-      <div style="font-size:2.2rem; margin-bottom:8px;">🛡️</div>
-      <div>${esc(t.noFileYet)}</div>
-    </div>
-  `;
-
-  if (report) {
-    const f = report.extractedFields;
-    const pdf = report.pdfInspection;
-    const img = report.imageInspection;
-
-    const extractedItems: Array<{ label: string; value: string; mono?: boolean }> = [
-      { label: 'Issuer / الجهة', value: `${f.issuer.toUpperCase()} (${f.operationType})` },
-      { label: 'Amount / المبلغ', value: f.amountDzd !== null ? `${f.amountDzd.toLocaleString('en-US')} DZD` : '—', mono: true },
-      { label: 'Fee / العمولة', value: f.feeDzd !== null ? `${f.feeDzd} DZD` : '—', mono: true },
-      { label: 'Timestamp / التوقيت', value: f.timestampRaw ?? '—', mono: true },
-      { label: 'Transaction ID / رقم العملية', value: f.transactionId ?? '—', mono: true },
-      { label: 'Receiver RIP / المستلم', value: f.receiverRip ?? f.maskedAccounts[0] ?? '—', mono: true },
-      { label: 'Sender RIP / المرسل', value: f.senderRip ?? '—', mono: true },
-      ...(f.orderNumber ? [{ label: 'SATIM Order #', value: f.orderNumber, mono: true }] : []),
-      ...(f.authCode ? [{ label: 'SATIM Auth Code', value: f.authCode, mono: true }] : []),
-      { label: 'File SHA-256', value: `${report.fileSha256.slice(0, 18)}…`, mono: true },
-    ];
-
-    const pdfXrayHtml = pdf
-      ? `
-        <div class="card">
-          <div class="card-title">
-            <span>🔬 ${esc(t.pdfXrayTitle)}</span>
-            <button type="button" class="btn" id="btn-export-profile">${esc(t.exportProfileBtn)}</button>
-          </div>
-          <div class="kv-grid">
-            <div class="kv-item"><small><span class="ltr-tag">PDF Version</span></small><strong class="mono">${esc(pdf.pdfVersion ?? '—')}</strong></div>
-            <div class="kv-item"><small><span class="ltr-tag">/Producer</span></small><strong class="mono">${esc(pdf.producer ?? '—')}</strong></div>
-            <div class="kv-item"><small><span class="ltr-tag">/Creator</span></small><strong class="mono">${esc(pdf.creator ?? '—')}</strong></div>
-            <div class="kv-item"><small><span class="ltr-tag">XMP CreatorTool</span></small><strong class="mono">${esc(pdf.xmpCreatorTool ?? '—')}</strong></div>
-            <div class="kv-item"><small><span class="ltr-tag">%%EOF Revisions</span></small><strong class="mono" style="color:${pdf.hasIncrementalUpdates ? 'var(--danger)' : 'var(--accent)'}">${pdf.eofCount}</strong></div>
-            <div class="kv-item"><small><span class="ltr-tag">Whiteout Cover Boxes</span></small><strong class="mono" style="color:${pdf.whiteoutBoxes.length > 0 ? 'var(--danger)' : 'var(--accent)'}">${pdf.whiteoutBoxes.length}</strong></div>
-            <div class="kv-item"><small><span class="ltr-tag">Annotations / FreeText</span></small><strong class="mono" style="color:${pdf.annotationCount > 0 ? 'var(--danger)' : 'var(--accent)'}">${pdf.annotationCount} (${pdf.freeTextAnnotationCount})</strong></div>
-            <div class="kv-item"><small><span class="ltr-tag">Font Families (${pdf.uniqueFontFamilies.length})</span></small><strong class="mono">${esc(pdf.uniqueFontFamilies.join(', ') || '—')}</strong></div>
-            <div class="kv-item"><small><span class="ltr-tag">CreationDate</span></small><strong class="mono">${esc(pdf.creationDateIso ?? '—')}</strong></div>
-            <div class="kv-item"><small><span class="ltr-tag">ModDate (Δ ${pdf.dateDeltaSeconds ?? 0}s)</span></small><strong class="mono">${esc(pdf.modDateIso ?? '—')}</strong></div>
-          </div>
-        </div>
-      `
-      : '';
-
-    const imageElaHtml =
-      img && state.loadedFile?.rgba
-        ? `
-        <div class="card">
-          <div class="card-title">
-            <span>🔥 ${esc(t.imageElaTitle)}</span>
-            <span class="mono" style="font-size:0.78rem; color:var(--text-muted)">dHash: ${esc(img.dHashHex ?? '—')}</span>
-          </div>
-          <div class="ela-stage">
-            <div class="ela-controls">
-              <label class="checkbox-row" style="margin:0">
-                <input type="checkbox" id="chk-ela-overlay" ${state.showElaOverlay ? 'checked' : ''} />
-                <span>${esc(t.elaOverlayToggle)}</span>
-              </label>
-              <label style="display:flex; align-items:center; gap:8px;">
-                <span>${esc(t.elaOpacityLabel)}:</span>
-                <input type="range" id="range-ela-opacity" min="0.15" max="0.95" step="0.05" value="${state.elaOpacity}" />
-              </label>
-            </div>
-            <div class="ela-canvas-wrap">
-              <canvas id="ela-canvas"></canvas>
-            </div>
-            <div class="kv-grid" style="width:100%;">
-              <div class="kv-item"><small>Format & Size</small><strong class="mono">${img.format.toUpperCase()} • ${img.width ?? '?'}×${img.height ?? '?'}</strong></div>
-              <div class="kv-item"><small>Editor Software Tags</small><strong class="mono" style="color:${img.matchedEditorSignatures.length ? 'var(--danger)' : 'var(--accent)'}">${esc(img.matchedEditorSignatures.join(', ') || 'None')}</strong></div>
-              <div class="kv-item"><small>ELA Outlier Hotspots</small><strong class="mono">${img.heatmap?.suspiciousCellCount ?? 0} cells</strong></div>
-              <div class="kv-item"><small>Flat Cover Patches</small><strong class="mono">${img.flatPatchCount}</strong></div>
-            </div>
-          </div>
-        </div>
-      `
-        : '';
-
-    reportHtml = `
-      <div class="verdict-banner verdict-${report.verdict}">
-        ${renderGaugeSvg(report.trustScore)}
-        <div class="verdict-info">
-          <h3>${esc(t.verdictLabels[report.verdict])}</h3>
-          <p>${esc(report.summary[state.locale])}</p>
-          <div class="actions-bar">
-            <button type="button" class="btn" id="btn-download-json">⬇️ ${esc(t.exportJsonBtn)}</button>
-            <span class="mono" style="font-size:0.78rem; color:var(--text-muted); align-self:center;">${esc(report.fileName)}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="safety-note">⚠️ ${esc(report.safetyNotice[state.locale])}</div>
-
-      <div class="card">
-        <div class="card-title"><span>📋 ${esc(t.extractedTitle)}</span></div>
-        <div class="kv-grid">
-          ${extractedItems
-            .map(
-              (item) => `
-            <div class="kv-item">
-              <small>${esc(item.label)}</small>
-              <strong class="${item.mono ? 'mono' : ''}">${esc(item.value)}</strong>
-            </div>
-          `
-            )
-            .join('')}
-        </div>
-      </div>
-
-      ${imageElaHtml}
-      ${pdfXrayHtml}
-
-      <div class="card">
-        <div class="card-title"><span>🔍 ${esc(t.findingsTitle)} (${report.findings.length})</span></div>
-        <div class="findings-list">
-          ${report.findings
-            .map(
-              (item) => `
-            <div class="finding-card sev-${item.severity}">
-              <div class="finding-head">
-                <strong>${esc(item.title[state.locale])}</strong>
-                ${renderFindingBadge(item)}
-              </div>
-              <p>${esc(item.detail[state.locale])}</p>
-            </div>
-          `
-            )
-            .join('')}
-        </div>
-      </div>
-    `;
-  }
-
   return `
-    <section class="hero">
-      <h2>${esc(t.heroTitle)}</h2>
-      <p>${esc(t.heroDesc)}</p>
-    </section>
+    <section class="entry-shell">
+      <div class="entry-header">
+        <h1>${esc(t.entryTitle)}</h1>
+        <p>${esc(t.entrySubtitle)}</p>
+      </div>
 
-    <div class="grid-2">
-      <div>
-        <div class="card">
-          <div class="dropzone" id="dropzone">
-            <div class="dropzone-icon">📄🔍</div>
-            <h3>${esc(t.dropTitle)}</h3>
-            <p>${esc(t.dropSubtitle)}</p>
-            <input type="file" id="file-input" accept=".pdf,image/png,image/jpeg,image/webp" hidden />
-            <button type="button" class="btn btn-primary" id="btn-pick-file">${esc(t.dropButton)}</button>
+      <div class="dropzone-card" id="dropzone" role="button" tabindex="0">
+        <div class="dropzone-icon-box">${ICONS.uploadReceipt}</div>
+        <div>
+          <h2>${esc(t.dropTitle)}</h2>
+          <p>${esc(t.dropSubtitle)}</p>
+        </div>
+        <input type="file" id="file-input" accept=".pdf,image/png,image/jpeg,image/webp" hidden />
+        <button type="button" class="btn btn-primary" id="btn-pick-file">${esc(t.dropButton)}</button>
+      </div>
+
+      <div class="merchant-bar">
+        <div class="merchant-grid">
+          <div class="field">
+            <label for="input-expected-rip">${esc(t.expectedRipLabel)}</label>
+            <input type="text" id="input-expected-rip" class="mono" value="${esc(state.expectedRip)}" placeholder="${esc(t.expectedRipPlaceholder)}" />
+          </div>
+          <div class="field">
+            <label for="input-expected-amount">${esc(t.expectedAmountLabel)}</label>
+            <input type="number" id="input-expected-amount" class="mono" value="${esc(state.expectedAmount)}" placeholder="${esc(t.expectedAmountPlaceholder)}" />
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-title"><span>🏪 ${esc(t.merchantBoxTitle)}</span></div>
-          <div class="form-row">
-            <label class="field">
-              <span>${esc(t.expectedRipLabel)}</span>
-              <input type="text" id="input-expected-rip" class="mono" value="${esc(state.expectedRip)}" placeholder="${esc(t.expectedRipPlaceholder)}" />
-            </label>
-            <label class="field">
-              <span>${esc(t.expectedAmountLabel)}</span>
-              <input type="number" id="input-expected-amount" class="mono" value="${esc(state.expectedAmount)}" placeholder="${esc(t.expectedAmountPlaceholder)}" />
-            </label>
-          </div>
-
-          <label class="checkbox-row">
+        <div class="merchant-options">
+          <label class="check-toggle">
             <input type="checkbox" id="chk-record-replay" ${state.recordReplay ? 'checked' : ''} />
             <span>${esc(t.recordReplayLabel)}</span>
           </label>
-
-          <details style="margin-top:8px;">
-            <summary style="cursor:pointer; font-size:0.84rem; color:var(--text-muted);">${esc(t.ocrOptionalLabel)}</summary>
-            <textarea id="input-ocr-text" rows="3" style="margin-top:8px;" placeholder="${esc(t.ocrPlaceholder)}">${esc(state.ocrText)}</textarea>
+          <details style="font-size:0.78rem; color:var(--text-secondary);">
+            <summary style="cursor:pointer;">${esc(t.ocrOptionalLabel)}</summary>
+            <textarea id="input-ocr-text" rows="2" style="margin-top:8px; min-width:260px;" placeholder="${esc(t.ocrPlaceholder)}">${esc(state.ocrText)}</textarea>
           </details>
-
-          ${
-            state.loadedFile
-              ? `<div class="actions-bar"><button type="button" class="btn btn-primary" id="btn-reanalyze">🔄 ${esc(t.reanalyzeBtn)}</button></div>`
-              : ''
-          }
-        </div>
-
-        <div class="card">
-          <div class="card-title"><span>🧪 ${esc(t.demoLabTitle)}</span></div>
-          <p style="margin:0 0 10px; font-size:0.84rem; color:var(--text-muted);">${esc(t.demoLabSubtitle)}</p>
-          <div class="demo-grid">${demoCardsHtml}</div>
-          <div class="actions-bar" style="margin-top:14px;">
-            <button type="button" class="btn btn-danger" id="btn-demo-replay">🔁 ${esc(t.demoReplayBtn)}</button>
-          </div>
         </div>
       </div>
 
-      <div>
-        ${reportHtml}
+      <div class="samples-strip">
+        <span class="samples-label">${esc(t.samplesHeading)}</span>
+        <div class="sample-pills">
+          <button type="button" class="sample-pill" data-demo-id="baridimob-genuine-pdf"><span class="dot dot-ok"></span>${esc(t.sampleCleanBaridi)}</button>
+          <button type="button" class="sample-pill" data-demo-id="satim-genuine-pdf"><span class="dot dot-ok"></span>${esc(t.sampleCleanSatim)}</button>
+          <button type="button" class="sample-pill pill-danger" data-demo-id="baridimob-forged-ilovepdf"><span class="dot dot-danger"></span>${esc(t.sampleForgedPdf)}</button>
+          <button type="button" class="sample-pill pill-danger" data-demo-id="baridimob-invalid-rip-pdf"><span class="dot dot-danger"></span>${esc(t.sampleBadRip)}</button>
+          <button type="button" class="sample-pill pill-danger" data-demo-id="screenshot-tampered-photoshop-png"><span class="dot dot-danger"></span>${esc(t.sampleTamperedPng)}</button>
+          <button type="button" class="sample-pill pill-danger" id="btn-demo-replay"><span class="dot dot-danger"></span>${esc(t.sampleReplay)}</button>
+        </div>
+      </div>
+
+      <div class="trust-strip">
+        <span class="trust-item">${ICONS.fileSearch}<span>${esc(t.trust1)}</span></span>
+        <span class="trust-item">${ICONS.calculator}<span>${esc(t.trust2)}</span></span>
+        <span class="trust-item">${ICONS.lock}<span>${esc(t.trust3)}</span></span>
+      </div>
+    </section>
+  `;
+}
+
+function renderDossierView(report: ForensicReport): string {
+  const t = UI_STRINGS[state.locale];
+  const f = report.extractedFields;
+  const pdf = report.pdfInspection;
+  const img = report.imageInspection;
+
+  const isOk = report.verdict === 'LIKELY_AUTHENTIC';
+  const isWarn = report.verdict === 'NEEDS_MANUAL_CHECK';
+  const scoreClass = isOk ? 'score-ok' : isWarn ? 'score-warn' : 'score-danger';
+  const cardBorder = isOk ? 'border-ok' : isWarn ? 'border-warn' : 'border-danger';
+  const pillClass = isOk ? 'pill-ok' : isWarn ? 'pill-warn' : 'pill-bad';
+  const meterColor = isOk
+    ? 'var(--brand-primary)'
+    : isWarn
+      ? 'var(--status-warn)'
+      : 'var(--status-danger)';
+  const meterWidth = Math.max(report.trustScore, 4);
+
+  const issueCount = report.findings.filter((x) => x.penalty > 0).length;
+  const passCount = report.findings.filter((x) => x.severity === 'pass').length;
+
+  const feeFlagged = report.findings.some((x) => x.code === 'BARIDIMOB_FEE_MISMATCH');
+  const ripFlagged = report.findings.some(
+    (x) => x.code === 'INVALID_RIP_CHECKSUM' || x.code === 'MERCHANT_RIP_MISMATCH'
+  );
+
+  const slipRows: Array<{ label: string; value: string; mono?: boolean; tone?: string }> = [
+    {
+      label: state.locale === 'ar' ? 'المبلغ المصرح به' : state.locale === 'fr' ? 'Montant déclaré' : 'Declared Amount',
+      value: f.amountDzd !== null ? `${f.amountDzd.toLocaleString('en-US', { minimumFractionDigits: 2 })} DZD` : '—',
+      mono: true,
+    },
+    {
+      label: state.locale === 'ar' ? 'عمولة التحويل' : state.locale === 'fr' ? 'Commission' : 'Transfer Fee',
+      value: f.feeDzd !== null ? `${f.feeDzd.toFixed(2)} DZD` : '—',
+      mono: true,
+      tone: feeFlagged ? 'var(--status-danger)' : undefined,
+    },
+    {
+      label: state.locale === 'ar' ? 'توقيت العملية' : state.locale === 'fr' ? 'Horodatage' : 'Timestamp',
+      value: f.timestampRaw ?? '—',
+      mono: true,
+    },
+    {
+      label: state.locale === 'ar' ? 'رقم المرجع / العملية' : state.locale === 'fr' ? 'ID Transaction' : 'Transaction ID',
+      value: f.transactionId ?? '—',
+      mono: true,
+    },
+    ...(f.orderNumber
+      ? [{ label: 'SATIM Order #', value: f.orderNumber, mono: true }]
+      : []),
+    ...(f.authCode
+      ? [{ label: 'SATIM Auth Code', value: f.authCode, mono: true }]
+      : []),
+    {
+      label: state.locale === 'ar' ? 'RIP المستلم' : state.locale === 'fr' ? 'RIP Destinataire' : 'Receiver RIP',
+      value: f.receiverRip ?? f.maskedAccounts[0] ?? '—',
+      mono: true,
+      tone: ripFlagged ? 'var(--status-danger)' : f.receiverRip ? 'var(--brand-primary)' : undefined,
+    },
+    {
+      label: state.locale === 'ar' ? 'RIP المرسل' : state.locale === 'fr' ? 'RIP Expéditeur' : 'Sender RIP',
+      value: f.senderRip ?? '—',
+      mono: true,
+    },
+  ];
+
+  const pdfXrayCard = pdf
+    ? `
+      <div class="surface-card">
+        <div class="card-head">
+          <h3>${esc(t.pdfXrayTitle)}</h3>
+          <span class="mono" style="font-size:0.74rem; color:var(--text-muted);">PDF ${esc(pdf.pdfVersion ?? '?')} • ${pdf.objectCount} objs</span>
+        </div>
+        <div class="xray-grid">
+          <div class="xray-cell ${pdf.matchedEditorSignatures.length ? 'flagged' : ''}">
+            <small>/Producer</small>
+            <strong>${esc(pdf.producer ?? '—')}</strong>
+          </div>
+          <div class="xray-cell ${pdf.matchedEditorSignatures.length ? 'flagged' : ''}">
+            <small>/Creator</small>
+            <strong>${esc(pdf.creator ?? '—')}</strong>
+          </div>
+          <div class="xray-cell ${pdf.hasIncrementalUpdates ? 'flagged' : ''}">
+            <small>%%EOF Revisions</small>
+            <strong>${pdf.eofCount}</strong>
+          </div>
+          <div class="xray-cell ${pdf.whiteoutBoxes.length > 0 ? 'flagged' : ''}">
+            <small>Whiteout Boxes</small>
+            <strong>${pdf.whiteoutBoxes.length}</strong>
+          </div>
+          <div class="xray-cell ${pdf.annotationCount > 0 ? 'flagged' : ''}">
+            <small>Annotations / FreeText</small>
+            <strong>${pdf.annotationCount} (${pdf.freeTextAnnotationCount})</strong>
+          </div>
+          <div class="xray-cell ${pdf.uniqueFontFamilies.length > 4 ? 'flagged' : ''}">
+            <small>Font Families (${pdf.uniqueFontFamilies.length})</small>
+            <strong>${esc(pdf.uniqueFontFamilies.join(', ') || '—')}</strong>
+          </div>
+          <div class="xray-cell">
+            <small>CreationDate</small>
+            <strong>${esc(pdf.creationDateIso?.slice(0, 19).replace('T', ' ') ?? '—')}</strong>
+          </div>
+          <div class="xray-cell ${pdf.dateDeltaSeconds && Math.abs(pdf.dateDeltaSeconds) > 120 ? 'flagged' : ''}">
+            <small>ModDate (Δ ${pdf.dateDeltaSeconds ?? 0}s)</small>
+            <strong>${esc(pdf.modDateIso?.slice(0, 19).replace('T', ' ') ?? '—')}</strong>
+          </div>
+        </div>
+      </div>
+    `
+    : '';
+
+  const imageElaCard =
+    img && state.loadedFile?.rgba
+      ? `
+      <div class="surface-card">
+        <div class="card-head">
+          <h3>${esc(t.imageElaTitle)}</h3>
+          <span class="mono" style="font-size:0.74rem; color:var(--text-muted);">dHash: ${esc(img.dHashHex ?? '—')}</span>
+        </div>
+        <div class="ela-toolbar">
+          <label class="check-toggle">
+            <input type="checkbox" id="chk-ela-overlay" ${state.showElaOverlay ? 'checked' : ''} />
+            <span>${esc(t.elaOverlayToggle)}</span>
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:8px;">
+            <span>${esc(t.elaOpacityLabel)}</span>
+            <input type="range" id="range-ela-opacity" min="0.15" max="0.95" step="0.05" value="${state.elaOpacity}" />
+          </label>
+        </div>
+        <div class="ela-stage">
+          <canvas id="ela-canvas"></canvas>
+        </div>
+        <div class="xray-grid">
+          <div class="xray-cell">
+            <small>Format &amp; Resolution</small>
+            <strong>${img.format.toUpperCase()} • ${img.width ?? '?'}×${img.height ?? '?'}</strong>
+          </div>
+          <div class="xray-cell ${img.matchedEditorSignatures.length ? 'flagged' : ''}">
+            <small>Editor Metadata</small>
+            <strong>${esc(img.matchedEditorSignatures.join(', ') || 'None')}</strong>
+          </div>
+          <div class="xray-cell ${(img.heatmap?.suspiciousCellCount ?? 0) >= 4 ? 'flagged' : ''}">
+            <small>ELA Hotspots</small>
+            <strong>${img.heatmap?.suspiciousCellCount ?? 0} cells</strong>
+          </div>
+          <div class="xray-cell ${img.flatPatchCount >= 2 ? 'flagged' : ''}">
+            <small>Flat Cover Patches</small>
+            <strong>${img.flatPatchCount}</strong>
+          </div>
+        </div>
+      </div>
+    `
+      : '';
+
+  return `
+    <div class="dossier-toolbar">
+      <div class="file-meta-chip">
+        ${ICONS.file}
+        <strong class="mono">${esc(report.fileName)}</strong>
+        <span>•</span>
+        <span class="mono">${report.fileType.toUpperCase()}${pdf?.pdfVersion ? ` ${pdf.pdfVersion}` : ''}</span>
+        <span>•</span>
+        <span class="mono">SHA-256: ${esc(report.fileSha256.slice(0, 14))}…</span>
+      </div>
+
+      <div class="toolbar-actions">
+        ${
+          pdf
+            ? `<button type="button" class="btn" id="btn-export-profile">${ICONS.download}<span>${esc(t.exportProfileBtn)}</span></button>`
+            : ''
+        }
+        <button type="button" class="btn" id="btn-download-json">${ICONS.download}<span>${esc(t.exportJsonBtn)}</span></button>
+        <button type="button" class="btn btn-primary" id="btn-new-scan">${ICONS.refresh}<span>${esc(t.newScanBtn)}</span></button>
+      </div>
+    </div>
+
+    <div class="dossier-grid">
+      <aside class="dossier-rail">
+        <div class="surface-card ${cardBorder}">
+          <div class="score-header">
+            <div class="score-figure">
+              <strong class="mono ${scoreClass}">${report.trustScore}</strong>
+              <span class="mono">/ 100</span>
+            </div>
+            <span class="status-pill ${pillClass}">${esc(t.verdictLabels[report.verdict])}</span>
+          </div>
+
+          <div class="score-meter">
+            <div class="score-meter-fill" style="width:${meterWidth}%; background:${meterColor};"></div>
+          </div>
+
+          <p class="verdict-summary">${esc(report.summary[state.locale])}</p>
+          <div class="safety-strip">${esc(report.safetyNotice[state.locale])}</div>
+        </div>
+
+        <div class="surface-card">
+          <div class="card-head">
+            <h3>${esc(t.receiptSlipTitle)}</h3>
+            <span class="mono" style="font-size:0.74rem; font-weight:600; color:var(--brand-primary);">${esc(f.issuer.toUpperCase())}</span>
+          </div>
+          <div class="ledger-rows">
+            ${slipRows
+              .map(
+                (row) => `
+              <div class="ledger-row">
+                <span class="row-label">${esc(row.label)}</span>
+                <strong class="row-val ${row.mono ? 'mono' : ''}" ${row.tone ? `style="color:${row.tone};"` : ''}>${esc(row.value)}</strong>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <details>
+            <summary style="cursor:pointer; font-size:0.84rem; font-weight:600; display:flex; align-items:center; gap:7px;">
+              ${ICONS.sliders}<span>${esc(t.merchantQuickTitle)}</span>
+            </summary>
+            <div style="display:flex; flex-direction:column; gap:10px; margin-top:12px;">
+              <div class="field">
+                <label for="input-expected-rip">${esc(t.expectedRipLabel)}</label>
+                <input type="text" id="input-expected-rip" class="mono" value="${esc(state.expectedRip)}" />
+              </div>
+              <div class="field">
+                <label for="input-expected-amount">${esc(t.expectedAmountLabel)}</label>
+                <input type="number" id="input-expected-amount" class="mono" value="${esc(state.expectedAmount)}" />
+              </div>
+              <label class="check-toggle">
+                <input type="checkbox" id="chk-record-replay" ${state.recordReplay ? 'checked' : ''} />
+                <span>${esc(t.recordReplayLabel)}</span>
+              </label>
+              <button type="button" class="btn btn-primary" id="btn-reanalyze">${esc(t.reanalyzeBtn)}</button>
+            </div>
+          </details>
+        </div>
+      </aside>
+
+      <div class="dossier-main">
+        <div class="surface-card">
+          <div class="card-head">
+            <h3>${esc(t.findingsTitle)}</h3>
+            <span class="status-pill ${issueCount > 0 ? 'pill-bad' : 'pill-ok'}">
+              ${issueCount} ${state.locale === 'ar' ? 'ملاحظات' : state.locale === 'fr' ? 'alertes' : 'alerts'} • ${passCount} ${esc(t.passLabel)}
+            </span>
+          </div>
+
+          <div class="finding-list">
+            ${report.findings
+              .map((item) => {
+                const chipClass =
+                  item.penalty > 0
+                    ? item.severity === 'critical' || item.severity === 'high'
+                      ? 'pill-bad'
+                      : 'pill-warn'
+                    : item.severity === 'pass'
+                      ? 'pill-ok'
+                      : 'pill-info';
+                const chipText =
+                  item.penalty > 0
+                    ? `-${item.penalty}`
+                    : item.severity === 'pass'
+                      ? t.passLabel
+                      : 'INFO';
+
+                return `
+                <div class="finding-row">
+                  <span class="finding-icon sev-${item.severity}">${findingIconSvg(item.severity)}</span>
+                  <div class="finding-body">
+                    <strong>${esc(item.title[state.locale])}</strong>
+                    <p>${esc(item.detail[state.locale])}</p>
+                  </div>
+                  <span class="penalty-chip ${chipClass} ${item.penalty > 0 ? 'mono' : ''}">${esc(chipText)}</span>
+                </div>
+              `;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        ${imageElaCard}
+        ${pdfXrayCard}
       </div>
     </div>
   `;
@@ -550,35 +636,43 @@ function renderInspectorTab(): string {
 function renderBankingTab(): string {
   const t = UI_STRINGS[state.locale];
   const digits = normalizeDigits(state.bankingInput);
-  let accountHtml = '';
+  let accountResultHtml = '';
 
   if (digits.length > 0 && digits.length <= 10) {
     const conv = ccpToRip(digits);
-    accountHtml = `
-      <div class="kv-grid" style="margin-top:14px;">
-        <div class="kv-item"><small>CCP Account</small><strong class="mono">${esc(conv.ccpNormalized)}</strong></div>
-        <div class="kv-item"><small>Clé CCP (مفتاح CCP)</small><strong class="mono" style="color:var(--accent)">${esc(conv.ccpKey)}</strong></div>
-        <div class="kv-item"><small>Clé RIP (Mod 97)</small><strong class="mono" style="color:var(--accent)">${esc(conv.ripKey)}</strong></div>
-        <div class="kv-item"><small>Full 20-Digit RIP</small><strong class="mono">${esc(conv.rip)}</strong></div>
+    accountResultHtml = `
+      <div class="status-banner ok">
+        <span>${state.locale === 'ar' ? 'تم توليد رقم RIP الرسمي — بريد الجزائر' : 'Algérie Poste RIP Generated'}</span>
+        <span class="mono">MOD-97 VALID</span>
       </div>
-      <div class="actions-bar">
-        <button type="button" class="btn" id="btn-copy-rip" data-copy="${esc(conv.rip)}">📋 Copy RIP</button>
+      <div class="ledger-rows">
+        <div class="ledger-row"><span class="row-label">CCP</span><strong class="row-val mono">${esc(conv.ccpNormalized)} / Clé ${esc(conv.ccpKey)}</strong></div>
+        <div class="ledger-row"><span class="row-label">RIP (20 digits)</span><strong class="row-val mono" style="color:var(--brand-primary);">${esc(conv.rip)}</strong></div>
+        <div class="ledger-row"><span class="row-label">RIP Check Key</span><strong class="row-val mono">${esc(conv.ripKey)}</strong></div>
+      </div>
+      <div style="margin-top:14px;">
+        <button type="button" class="btn" id="btn-copy-rip" data-copy="${esc(conv.rip)}">${ICONS.copy}<span>${esc(t.copyBtn)}</span></button>
       </div>
     `;
   } else if (digits.length > 10) {
     const v = validateRibOrRip(digits);
-    accountHtml = `
-      <div class="verdict-banner ${v.valid ? 'verdict-LIKELY_AUTHENTIC' : 'verdict-LIKELY_FORGED'}" style="margin-top:14px;">
-        <div class="verdict-info">
-          <h3>${v.valid ? '✅ Valid Algerian RIP / RIB (Mod 97)' : '❌ Invalid RIP / RIB Checksum'}</h3>
-          <p class="mono">${esc(v.normalized)} — ${esc(v.bankName)}</p>
-        </div>
+    accountResultHtml = `
+      <div class="status-banner ${v.valid ? 'ok' : 'bad'}">
+        <span>${
+          v.valid
+            ? state.locale === 'ar'
+              ? `رقم RIP/RIB صحيح — ${v.bankName}`
+              : `Valid RIP/RIB — ${v.bankName}`
+            : state.locale === 'ar'
+              ? 'مفتاح التحقق غير صالح رياضياً (Mod 97)'
+              : 'Invalid Modulo 97 Checksum'
+        }</span>
+        <span class="mono">${v.valid ? 'MOD-97 VALID' : 'INVALID KEY'}</span>
       </div>
-      <div class="kv-grid">
-        <div class="kv-item"><small>Bank Code</small><strong class="mono">${esc(v.bankCode)}</strong></div>
-        <div class="kv-item"><small>Agency</small><strong class="mono">${esc(v.agencyCode)}</strong></div>
-        <div class="kv-item"><small>Account / CCP</small><strong class="mono">${esc(v.ccpAccount)}${v.ccpKey ? ` / Clé ${v.ccpKey}` : ''}</strong></div>
-        <div class="kv-item"><small>Provided vs Expected Key</small><strong class="mono">${esc(v.providedRipKey)} / ${esc(v.expectedRipKey)}</strong></div>
+      <div class="ledger-rows">
+        <div class="ledger-row"><span class="row-label">${state.locale === 'ar' ? 'المؤسسة المالية' : 'Institution'}</span><strong class="row-val mono">${esc(v.bankCode)} — ${esc(v.bankName)}</strong></div>
+        <div class="ledger-row"><span class="row-label">${state.locale === 'ar' ? 'الحساب / CCP' : 'Account / CCP'}</span><strong class="row-val mono">${esc(v.ccpAccount)}${v.ccpKey ? ` / Clé ${esc(v.ccpKey)}` : ''}</strong></div>
+        <div class="ledger-row"><span class="row-label">${state.locale === 'ar' ? 'مفتاح التحقق (المكتوب / الصحيح)' : 'Provided / Expected Key'}</span><strong class="row-val mono" style="color:${v.valid ? 'var(--brand-primary)' : 'var(--status-danger)'};">${esc(v.providedRipKey)} / ${esc(v.expectedRipKey)}</strong></div>
       </div>
     `;
   }
@@ -586,50 +680,74 @@ function renderBankingTab(): string {
   const feeAmt = Number(state.feeAmountInput);
   const feeInfo = Number.isFinite(feeAmt) && feeAmt > 0 ? expectedBaridiMobFee(feeAmt) : null;
 
+  const brackets: Array<{ range: string; min: number; max: number; fee: number }> = [
+    { range: '500 – 10,000 DZD', min: 500, max: 10000, fee: 12 },
+    { range: '10,001 – 20,000 DZD', min: 10001, max: 20000, fee: 15 },
+    { range: '20,001 – 30,000 DZD', min: 20001, max: 30000, fee: 18 },
+    { range: '30,001 – 40,000 DZD', min: 30001, max: 40000, fee: 21 },
+    { range: '40,001 – 200,000 DZD', min: 40001, max: 200000, fee: 24 },
+  ];
+
   return `
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-title"><span>🏦 ${esc(t.bankingTitle)}</span></div>
-        <p style="margin:0 0 12px; font-size:0.86rem; color:var(--text-muted);">${esc(t.bankingDesc)}</p>
-        <label class="field">
-          <span>${esc(t.ccpInputLabel)}</span>
+    <div class="page-head">
+      <h1>${esc(t.bankingTitle)}</h1>
+      <p>${esc(t.bankingSubtitle)}</p>
+    </div>
+
+    <div class="two-col-equal">
+      <div class="surface-card">
+        <div class="card-head"><h3>${esc(t.ripCardTitle)}</h3></div>
+        <div class="field">
+          <label for="input-banking-acct">${esc(t.ccpInputLabel)}</label>
           <input type="text" id="input-banking-acct" class="mono" value="${esc(state.bankingInput)}" placeholder="${esc(t.ccpInputPlaceholder)}" />
-        </label>
-        ${accountHtml}
+        </div>
+        ${accountResultHtml}
       </div>
 
-      <div class="card">
-        <div class="card-title"><span>💳 ${esc(t.feeTableTitle)}</span></div>
-        <label class="field" style="margin-bottom:14px;">
-          <span>${esc(t.feeInputLabel)}</span>
+      <div class="surface-card">
+        <div class="card-head"><h3>${esc(t.feeCardTitle)}</h3></div>
+        <div class="field">
+          <label for="input-fee-amount">${esc(t.feeInputLabel)}</label>
           <input type="number" id="input-fee-amount" class="mono" value="${esc(state.feeAmountInput)}" />
-        </label>
+        </div>
 
         ${
           feeInfo
             ? `
-          <div class="kv-grid" style="margin-bottom:14px;">
-            <div class="kv-item"><small>Expected Commission</small><strong class="mono" style="color:var(--accent); font-size:1.15rem;">${feeInfo.feeDzd} DZD</strong></div>
-            <div class="kv-item"><small>Bracket / الشريحة</small><strong class="mono">${esc(feeInfo.tierLabel)}</strong></div>
-            <div class="kv-item"><small>Daily Limit Check</small><strong style="color:${feeAmt <= 200000 && feeAmt >= 500 ? 'var(--accent)' : 'var(--danger)'}">${feeAmt > 200000 ? 'Exceeds 200,000 DZD!' : feeAmt < 500 ? 'Below 500 DZD min!' : 'Valid'}</strong></div>
+          <div class="fee-preview-box">
+            <span class="mono" style="font-size:1rem; font-weight:700;">${feeAmt.toLocaleString('en-US')} DZD</span>
+            <span style="font-size:0.86rem; font-weight:600; color:${feeAmt > 200000 || feeAmt < 500 ? 'var(--status-danger)' : 'var(--brand-primary)'};">
+              ${
+                feeAmt > 200000
+                  ? state.locale === 'ar'
+                    ? 'يتجاوز السقف اليومي (200,000 دج)'
+                    : 'Exceeds 200,000 DZD ceiling'
+                  : feeAmt < 500
+                    ? state.locale === 'ar'
+                      ? 'أقل من الحد الأدنى (500 دج)'
+                      : 'Below 500 DZD min'
+                    : `${state.locale === 'ar' ? 'العمولة الرسمية' : 'Official Fee'}: ${feeInfo.feeDzd} DZD`
+              }
+            </span>
           </div>
         `
             : ''
         }
 
-        <table class="data-table">
+        <table class="fee-table">
           <thead>
             <tr>
-              <th>Transfer Bracket (DZD)</th>
-              <th>Official BaridiMob Fee</th>
+              <th>${state.locale === 'ar' ? 'شريحة المبلغ' : 'Amount Bracket'}</th>
+              <th>${state.locale === 'ar' ? 'العمولة' : 'Commission'}</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td class="mono">500 – 10,000 DZD</td><td class="mono"><strong>12 DZD</strong></td></tr>
-            <tr><td class="mono">10,001 – 20,000 DZD</td><td class="mono"><strong>15 DZD</strong></td></tr>
-            <tr><td class="mono">20,001 – 30,000 DZD</td><td class="mono"><strong>18 DZD</strong></td></tr>
-            <tr><td class="mono">30,001 – 40,000 DZD</td><td class="mono"><strong>21 DZD</strong></td></tr>
-            <tr><td class="mono">40,001 – 200,000 DZD</td><td class="mono"><strong>24 DZD</strong></td></tr>
+            ${brackets
+              .map((b) => {
+                const active = feeInfo && feeAmt >= b.min && feeAmt <= b.max;
+                return `<tr class="${active ? 'active-row' : ''}"><td class="mono">${b.range}</td><td class="mono"><strong>${b.fee} DZD</strong></td></tr>`;
+              })
+              .join('')}
           </tbody>
         </table>
       </div>
@@ -642,25 +760,27 @@ function renderLedgerTab(): string {
   const records = replayStore.getAll();
 
   return `
-    <div class="card">
-      <div class="card-title">
-        <span>🔐 ${esc(t.ledgerTitle)} (${records.length})</span>
-        <div class="actions-bar" style="margin:0;">
-          <button type="button" class="btn" id="btn-ledger-export">⬇️ ${esc(t.ledgerExportBtn)}</button>
-          <button type="button" class="btn btn-danger" id="btn-ledger-clear">🗑️ ${esc(t.ledgerClearBtn)}</button>
-        </div>
+    <div class="page-head" style="display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:12px;">
+      <div>
+        <h1>${esc(t.ledgerTitle)} (${records.length})</h1>
+        <p>${esc(t.ledgerSubtitle)}</p>
       </div>
-      <p style="margin:0 0 14px; font-size:0.86rem; color:var(--text-muted);">${esc(t.ledgerDesc)}</p>
+      <div class="toolbar-actions">
+        <button type="button" class="btn" id="btn-ledger-export">${ICONS.download}<span>${esc(t.ledgerExportBtn)}</span></button>
+        <button type="button" class="btn btn-danger-ghost" id="btn-ledger-clear">${ICONS.trash}<span>${esc(t.ledgerClearBtn)}</span></button>
+      </div>
+    </div>
 
+    <div class="surface-card">
       ${
         records.length === 0
-          ? `<div style="padding:28px; text-align:center; color:var(--text-muted);">${esc(t.ledgerEmpty)}</div>`
+          ? `<div style="padding:36px 16px; text-align:center; color:var(--text-muted); font-size:0.88rem;">${esc(t.ledgerEmpty)}</div>`
           : `
         <div style="overflow-x:auto;">
-          <table class="data-table">
+          <table class="fee-table">
             <thead>
               <tr>
-                <th>Salted SHA-256 Hash</th>
+                <th>Salted SHA-256</th>
                 <th>Visual dHash</th>
                 <th>Issuer</th>
                 <th>Seen</th>
@@ -673,9 +793,9 @@ function renderLedgerTab(): string {
                 .map(
                   (r) => `
                 <tr>
-                  <td class="mono">${esc(r.hash.slice(0, 22))}…</td>
+                  <td class="mono">${esc(r.hash.slice(0, 20))}…</td>
                   <td class="mono">${esc(r.dHashHex ?? '—')}</td>
-                  <td>${esc(r.issuer.toUpperCase())}</td>
+                  <td class="mono">${esc(r.issuer.toUpperCase())}</td>
                   <td class="mono"><strong>${r.seenCount}×</strong></td>
                   <td class="mono">${esc(r.firstSeenIso.slice(0, 19).replace('T', ' '))}</td>
                   <td>${esc(r.label ?? '—')}</td>
@@ -695,39 +815,53 @@ function renderLedgerTab(): string {
 function renderGuideTab(): string {
   const t = UI_STRINGS[state.locale];
   return `
-    <div class="card">
-      <div class="card-title"><span>🛡️ ${esc(t.guideTitle)}</span></div>
-      <p style="margin:0 0 12px; color:var(--text-muted); font-size:0.9rem;">${esc(t.guideSubtitle)}</p>
+    <div class="page-head">
+      <h1>${esc(t.guideTitle)}</h1>
+      <p>${esc(t.guideSubtitle)}</p>
+    </div>
 
-      <div class="guide-layers">
-        <div class="layer-box">
-          <h4>1. PDF Structural Forensics</h4>
-          <p>Inspects raw PDF cross-reference tables, multiple <code>%%EOF</code> saves, <code>/Producer</code> &amp; XMP metadata (iLovePDF, Canva, Sejda), whiteout cover rectangles, FreeText overlays, and rogue injected fonts.</p>
-        </div>
-        <div class="layer-box">
-          <h4>2. Algerian Banking &amp; Fee Math</h4>
-          <p>Validates 20-digit RIP/RIB checksums via Bank of Algeria Modulo 97 rules, classic CCP keys (weights 4..13), official BaridiMob commission brackets (12/15/18/21/24 DZD), and the 200,000 DZD ceiling.</p>
-        </div>
-        <div class="layer-box">
-          <h4>3. Screenshot Pixel Forensics (ELA)</h4>
-          <p>Parses PNG/JPEG/Photoshop APP13 headers and computes localized Error Level / chroma-ringing &amp; flat-patch heatmaps so tampered digits visually glow over the screenshot.</p>
-        </div>
-        <div class="layer-box">
-          <h4>4. Zero-PII Replay Guard</h4>
-          <p>Combines salted SHA-256 transaction fingerprints with 64-bit perceptual <code>dHash</code> matching to catch reused genuine receipts even after WhatsApp/Messenger compression.</p>
-        </div>
+    <div class="guide-grid">
+      <div class="guide-step">
+        <span class="guide-step-num">01 / PDF</span>
+        <h4>${state.locale === 'ar' ? 'التحليل الجنائي للبايتات الخام' : 'Raw PDF Structural Forensics'}</h4>
+        <p>${state.locale === 'ar' ? 'فحص /Producer وXMP، تعدد مراجعات %%EOF، مربعات التغطية البيضاء، وحقن الخطوط الغريبة في خانة المبلغ.' : 'Inspects /Producer & XMP packets, multiple %%EOF revisions, whiteout cover boxes, and rogue injected fonts.'}</p>
+      </div>
+      <div class="guide-step">
+        <span class="guide-step-num">02 / BANKING</span>
+        <h4>${state.locale === 'ar' ? 'الرياضيات المصرفية الجزائرية' : 'Algerian Banking Math'}</h4>
+        <p>${state.locale === 'ar' ? 'تدقيق مفاتيح RIP/RIB وفق بنك الجزائر (Mod 97)، ومطابقة عمولة BaridiMob (12–24 دج) وسقف 200,000 دج.' : 'Validates Bank of Algeria Mod-97 RIP/RIB check keys, BaridiMob progressive commissions (12–24 DZD), and ceilings.'}</p>
+      </div>
+      <div class="guide-step">
+        <span class="guide-step-num">03 / ELA</span>
+        <h4>${state.locale === 'ar' ? 'الخريطة الحرارية للقطات الشاشة' : 'Screenshot ELA Heatmap'}</h4>
+        <p>${state.locale === 'ar' ? 'كشف بصمات Photoshop APP13 وPNG tEXt وتحديد رقع التغطية المسطحة وتفاوت ضوضاء البكسلات.' : 'Detects Photoshop APP13/tEXt metadata, flat cover-up patches, and localized pixel residual outliers.'}</p>
+      </div>
+      <div class="guide-step">
+        <span class="guide-step-num">04 / REPLAY</span>
+        <h4>${state.locale === 'ar' ? 'سجل منع التكرار (Zero PII)' : 'Zero-PII Replay Guard'}</h4>
+        <p>${state.locale === 'ar' ? 'بصمات SHA-256 مشفّرة وبصمة dHash بصرية لاكتشاف نفس الوصل الحقيقي عند إرساله في طلبية ثانية.' : 'Combines salted SHA-256 hashes with 64-bit dHash perceptual matching to catch reused genuine receipts.'}</p>
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-title"><span>🧩 Chrome / Edge Extension (WhatsApp Web, Messenger &amp; Instagram)</span></div>
-      <p style="font-size:0.88rem; color:var(--text-muted);">
-        Load <code>apps/extension/dist</code> via <strong>chrome://extensions → Developer mode → Load unpacked</strong> to right-click any payment receipt image inside WhatsApp Web, Facebook Messenger, or Instagram and inspect it locally offline!
+    <div class="surface-card">
+      <div class="card-head">
+        <h3>${state.locale === 'ar' ? 'إضافة Chrome / Edge لـ WhatsApp Web وMessenger' : 'Chrome / Edge Extension & CLI'}</h3>
+      </div>
+      <p style="margin:0 0 10px; font-size:0.86rem; color:var(--text-secondary);">
+        ${
+          state.locale === 'ar'
+            ? 'لتحميل الإضافة محلياً: افتح chrome://extensions ← فعّل Developer mode ← اضغط Load unpacked واختر المجلد apps/extension/dist.'
+            : 'Open chrome://extensions, enable Developer mode, click Load unpacked, and select apps/extension/dist.'
+        }
       </p>
-      <pre class="code-block"># CLI usage for Algerian e-commerce bots &amp; developers:
-npx wasslcheck inspect ./receipt.pdf --expected-rip 00799999000000020091 --expected-amount 15000 --replay-db ./seen.json --record
-npx wasslcheck rip 200 --amount 15000
-npx wasslcheck fingerprint ./genuine-baridimob.pdf --issuer baridimob</pre>
+      <pre class="cli-block"># Inspect a receipt PDF from CLI or merchant bot (exit code 0 = clean, 2 = suspicious/forged)
+npm run cli -- inspect ./receipt.pdf --expected-rip 00799999000000020091 --expected-amount 15000 --replay-db ./seen.json --record
+
+# Validate RIP / convert CCP & check BaridiMob fee
+npm run cli -- rip 200 --amount 15000
+
+# Export a PII-free community PDF fingerprint for GitHub PRs
+npm run cli -- fingerprint ./genuine-baridimob.pdf --issuer baridimob</pre>
     </div>
   `;
 }
@@ -741,41 +875,58 @@ function render(): void {
   const root = document.getElementById('app');
   if (!root) return;
 
-  let bodyHtml = '';
-  if (state.tab === 'inspector') bodyHtml = renderInspectorTab();
-  else if (state.tab === 'banking') bodyHtml = renderBankingTab();
-  else if (state.tab === 'ledger') bodyHtml = renderLedgerTab();
-  else bodyHtml = renderGuideTab();
+  let mainContent = '';
+  if (state.tab === 'inspector') {
+    mainContent = state.report ? renderDossierView(state.report) : renderEntryView();
+  } else if (state.tab === 'banking') {
+    mainContent = renderBankingTab();
+  } else if (state.tab === 'ledger') {
+    mainContent = renderLedgerTab();
+  } else {
+    mainContent = renderGuideTab();
+  }
 
   root.innerHTML = `
-    <div class="shell">
-      <header class="topbar">
-        <div class="brand">
-          <div class="brand-mark">و✓</div>
-          <div>
-            <h1>${esc(t.brandName)}</h1>
-            <p>${esc(t.brandSub)}</p>
+    <header class="navbar">
+      <div class="navbar-inner">
+        <div class="brand" id="brand-home" role="button" tabindex="0">
+          ${ICONS.logo}
+          <div class="brand-wordmark">
+            <strong>${esc(t.brandAr)}</strong>
+            <span>WasslCheck</span>
           </div>
         </div>
 
-        <div class="topbar-controls">
-          <span class="privacy-pill"><span class="privacy-dot"></span>${esc(t.privacyBadge)}</span>
-          <button type="button" class="lang-btn ${state.locale === 'ar' ? 'active' : ''}" data-lang="ar">العربية</button>
-          <button type="button" class="lang-btn ${state.locale === 'fr' ? 'active' : ''}" data-lang="fr">FR</button>
-          <button type="button" class="lang-btn ${state.locale === 'en' ? 'active' : ''}" data-lang="en">EN</button>
-          <button type="button" class="btn" id="btn-theme">${state.theme === 'dark' ? '☀️' : '🌙'}</button>
+        <nav class="nav-links" role="tablist">
+          <button type="button" class="nav-tab ${state.tab === 'inspector' ? 'active' : ''}" data-tab="inspector">
+            ${ICONS.fileSearch}<span>${esc(t.tabInspector)}</span>
+          </button>
+          <button type="button" class="nav-tab ${state.tab === 'banking' ? 'active' : ''}" data-tab="banking">
+            ${ICONS.calculator}<span>${esc(t.tabBanking)}</span>
+          </button>
+          <button type="button" class="nav-tab ${state.tab === 'ledger' ? 'active' : ''}" data-tab="ledger">
+            ${ICONS.lock}<span>${esc(t.tabLedger)}</span>
+          </button>
+          <button type="button" class="nav-tab ${state.tab === 'guide' ? 'active' : ''}" data-tab="guide">
+            ${ICONS.puzzle}<span>${esc(t.tabGuide)}</span>
+          </button>
+        </nav>
+
+        <div class="nav-utilities">
+          <span class="privacy-badge"><span class="privacy-dot"></span>${esc(t.privacyBadge)}</span>
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="lang-btn ${state.locale === 'ar' ? 'active' : ''}" data-lang="ar">عربي</button>
+            <button type="button" class="lang-btn ${state.locale === 'fr' ? 'active' : ''}" data-lang="fr">FR</button>
+            <button type="button" class="lang-btn ${state.locale === 'en' ? 'active' : ''}" data-lang="en">EN</button>
+          </div>
+          <button type="button" class="icon-btn" id="btn-theme" aria-label="Toggle theme">
+            ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}
+          </button>
         </div>
-      </header>
+      </div>
+    </header>
 
-      <nav class="nav-tabs" role="tablist">
-        <button type="button" class="tab-btn ${state.tab === 'inspector' ? 'active' : ''}" data-tab="inspector">🔍 ${esc(t.tabInspector)}</button>
-        <button type="button" class="tab-btn ${state.tab === 'banking' ? 'active' : ''}" data-tab="banking">🧮 ${esc(t.tabBanking)}</button>
-        <button type="button" class="tab-btn ${state.tab === 'ledger' ? 'active' : ''}" data-tab="ledger">🔐 ${esc(t.tabLedger)}</button>
-        <button type="button" class="tab-btn ${state.tab === 'guide' ? 'active' : ''}" data-tab="guide">📘 ${esc(t.tabGuide)}</button>
-      </nav>
-
-      <main>${bodyHtml}</main>
-    </div>
+    <main class="page-shell">${mainContent}</main>
     ${state.toastMessage ? `<div class="toast">${esc(state.toastMessage)}</div>` : ''}
   `;
 
@@ -784,6 +935,14 @@ function render(): void {
 }
 
 function bindEvents(): void {
+  const brandHome = document.getElementById('brand-home');
+  if (brandHome) {
+    brandHome.onclick = () => {
+      state.tab = 'inspector';
+      resetInspector();
+    };
+  }
+
   document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
     btn.onclick = () => {
       state.locale = (btn.dataset.lang as Locale) ?? 'ar';
@@ -802,11 +961,12 @@ function bindEvents(): void {
   if (themeBtn) {
     themeBtn.onclick = () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      saveSetting('wasslcheck:theme', state.theme);
       render();
     };
   }
 
-  // Dropzone & file input
+  // Dropzone & file picker
   const fileInput = document.getElementById('file-input') as HTMLInputElement | null;
   const pickBtn = document.getElementById('btn-pick-file');
   const dropzone = document.getElementById('dropzone');
@@ -865,12 +1025,18 @@ function bindEvents(): void {
       state.ocrText = ocrInput.value;
     };
   }
+
   const reanalyzeBtn = document.getElementById('btn-reanalyze');
   if (reanalyzeBtn) {
     reanalyzeBtn.onclick = () => void runAnalysis();
   }
 
-  // Synthetic demos
+  const newScanBtn = document.getElementById('btn-new-scan');
+  if (newScanBtn) {
+    newScanBtn.onclick = () => resetInspector();
+  }
+
+  // Synthetic quick samples
   document.querySelectorAll<HTMLButtonElement>('[data-demo-id]').forEach((btn) => {
     btn.onclick = () => {
       const id = btn.dataset.demoId as SyntheticFixtureId;
@@ -971,7 +1137,6 @@ function bindEvents(): void {
   }
 }
 
-// Global Ctrl+V clipboard screenshot paste handler!
 window.addEventListener('paste', (event: ClipboardEvent) => {
   if (state.tab !== 'inspector') return;
   const items = event.clipboardData?.items;
@@ -988,5 +1153,4 @@ window.addEventListener('paste', (event: ClipboardEvent) => {
   }
 });
 
-// Boot with clean initial render
 render();

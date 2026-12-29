@@ -549,9 +549,9 @@ export async function analyzeReceipt(
         category: 'banking_math',
         penalty: 0,
         title: {
-          ar: `رقم RIP/RIB صحيح رياضياً (${r.bankName})`,
-          fr: `RIP/RIB valide (${r.bankName})`,
-          en: `Valid Algerian RIP/RIB checksum (${r.bankName})`,
+          ar: `رقم RIP/RIB صحيح رياضياً — ${r.bankName}`,
+          fr: `RIP/RIB valide — ${r.bankName}`,
+          en: `Valid Algerian RIP/RIB checksum — ${r.bankName}`,
         },
         detail: {
           ar: `تم التحقق من الرقم ${r.normalized} بنجاح عبر خوارزمية Modulo 97${r.isAlgeriePoste ? ` (حساب CCP: ${r.ccpAccount} / مفتاح ${r.ccpKey})` : ''}.`,
