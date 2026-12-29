@@ -329,6 +329,7 @@ function renderEntryView(): string {
         <div class="sample-pills">
           <button type="button" class="sample-pill" data-demo-id="baridimob-genuine-pdf"><span class="dot dot-ok"></span>${esc(t.sampleCleanBaridi)}</button>
           <button type="button" class="sample-pill" data-demo-id="satim-genuine-pdf"><span class="dot dot-ok"></span>${esc(t.sampleCleanSatim)}</button>
+          <button type="button" class="sample-pill pill-danger" data-demo-id="baridimob-subtle-number-edit-pdf"><span class="dot dot-danger"></span>${esc(t.sampleSubtleEdit)}</button>
           <button type="button" class="sample-pill pill-danger" data-demo-id="baridimob-forged-ilovepdf"><span class="dot dot-danger"></span>${esc(t.sampleForgedPdf)}</button>
           <button type="button" class="sample-pill pill-danger" data-demo-id="baridimob-invalid-rip-pdf"><span class="dot dot-danger"></span>${esc(t.sampleBadRip)}</button>
           <button type="button" class="sample-pill pill-danger" data-demo-id="screenshot-tampered-photoshop-png"><span class="dot dot-danger"></span>${esc(t.sampleTamperedPng)}</button>

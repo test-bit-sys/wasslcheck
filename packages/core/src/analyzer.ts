@@ -44,6 +44,98 @@ function selectMatchingProfile(
   return profiles.find((p) => p.issuer === fields.issuer) ?? null;
 }
 
+function detectTabularFieldGeometryAnomalies(pdf: PdfForensicInspection): {
+  misalignedX: Array<{ label: string; value: string; x: number; expectedX: number; deltaPt: number }>;
+  misalignedBaseline: Array<{ label: string; value: string; deltaY: number }>;
+  fontSizeMismatches: Array<{ label: string; value: string; fontSize: number; expectedSize: number }>;
+} {
+  const labelPattern =
+    /^(?:amount|montant|operation\s+date|date(?:\s+et\s+heure)?|recipient|destinataire|b[eé]n[eé]ficiaire|operation\s+type|type(?:\s+d['’]?op[eé]ration|\s+op[eé]ration)?|external\s+id|id(?:entifiant)?(?:\s+externe|\s+de\s+transaction)?|frais(?:\s+de\s+virement)?)\s*:?$/i;
+
+  const positioned = pdf.textRuns.filter(
+    (r) => typeof r.x === 'number' && typeof r.y === 'number' && r.text.trim().length > 0
+  );
+  if (positioned.length < 6) {
+    return { misalignedX: [], misalignedBaseline: [], fontSizeMismatches: [] };
+  }
+
+  const pairs: Array<{ labelRun: typeof positioned[number]; valueRun: typeof positioned[number] }> = [];
+  for (const run of positioned) {
+    if (!labelPattern.test(run.text.trim())) continue;
+    // Find nearest value run to the right on the same visual row (within +/- 5pt Y)
+    const candidates = positioned
+      .filter(
+        (other) =>
+          other !== run &&
+          (other.x as number) > (run.x as number) + 20 &&
+          Math.abs((other.y as number) - (run.y as number)) <= 5.5
+      )
+      .sort((a, b) => (a.x as number) - (b.x as number));
+    if (candidates.length > 0) {
+      pairs.push({ labelRun: run, valueRun: candidates[0] });
+    }
+  }
+
+  if (pairs.length < 3) {
+    return { misalignedX: [], misalignedBaseline: [], fontSizeMismatches: [] };
+  }
+
+  const sortedXs = pairs.map((p) => p.valueRun.x as number).sort((a, b) => a - b);
+  const medianX = sortedXs[Math.floor(sortedXs.length / 2)];
+
+  const sizes = pairs
+    .map((p) => p.valueRun.fontSize)
+    .filter((s): s is number => typeof s === 'number' && s > 0)
+    .sort((a, b) => a - b);
+  const medianSize = sizes.length >= 3 ? sizes[Math.floor(sizes.length / 2)] : null;
+
+  const yDeltas = pairs
+    .map((p) => Math.abs((p.valueRun.y as number) - (p.labelRun.y as number)))
+    .sort((a, b) => a - b);
+  const medianYDelta = yDeltas[Math.floor(yDeltas.length / 2)];
+
+  const misalignedX: Array<{ label: string; value: string; x: number; expectedX: number; deltaPt: number }> = [];
+  const misalignedBaseline: Array<{ label: string; value: string; deltaY: number }> = [];
+  const fontSizeMismatches: Array<{ label: string; value: string; fontSize: number; expectedSize: number }> = [];
+
+  for (const { labelRun, valueRun } of pairs) {
+    const dx = Math.abs((valueRun.x as number) - medianX);
+    if (dx > 1.8) {
+      misalignedX.push({
+        label: labelRun.text.trim(),
+        value: valueRun.text.trim(),
+        x: Number((valueRun.x as number).toFixed(2)),
+        expectedX: Number(medianX.toFixed(2)),
+        deltaPt: Number(dx.toFixed(2)),
+      });
+    }
+
+    const dy = Math.abs((valueRun.y as number) - (labelRun.y as number));
+    if (medianYDelta <= 0.8 && dy > 1.6) {
+      misalignedBaseline.push({
+        label: labelRun.text.trim(),
+        value: valueRun.text.trim(),
+        deltaY: Number(dy.toFixed(2)),
+      });
+    }
+
+    if (
+      medianSize !== null &&
+      typeof valueRun.fontSize === 'number' &&
+      Math.abs(valueRun.fontSize - medianSize) >= 0.4
+    ) {
+      fontSizeMismatches.push({
+        label: labelRun.text.trim(),
+        value: valueRun.text.trim(),
+        fontSize: valueRun.fontSize,
+        expectedSize: medianSize,
+      });
+    }
+  }
+
+  return { misalignedX, misalignedBaseline, fontSizeMismatches };
+}
+
 function detectAmountFontAnomaly(
   pdf: PdfForensicInspection,
   fields: ExtractedReceiptFields
@@ -356,6 +448,150 @@ export async function analyzeReceipt(
         },
         evidence: {
           fonts: pdfInspection.uniqueFontFamilies,
+        },
+      });
+    }
+
+    // 1.7 Duplicate font subsets of the exact same style (tell-tale of editing a single number in-place!)
+    if (pdfInspection.duplicateFontSubsets.length > 0) {
+      findings.push({
+        code: 'PDF_DUPLICATE_FONT_SUBSET',
+        severity: 'high',
+        category: 'pdf_structure',
+        penalty: 28,
+        title: {
+          ar: 'حقن نسخة فرعية ثانية من نفس الخط داخل الملف (مؤشر تعديل رقم واحد)',
+          fr: 'Double sous-ensemble de la même police détecté (édition ciblée d’un chiffre)',
+          en: 'Duplicate font subset injected for the same typeface style',
+        },
+        detail: {
+          ar: `تم رصد أكثر من نسخة فرعية لنفس الخط (${pdfInspection.duplicateFontSubsets.join('؛ ')}). يحدث هذا غالباً عندما يفتح شخص وصلاً أصلياً ويعدّل المبلغ أو التاريخ فقط.`,
+          fr: `Plusieurs sous-ensembles pour la même police (${pdfInspection.duplicateFontSubsets.join('; ')}) — signature classique d’une modification de montant.`,
+          en: `Multiple font objects share the same typeface style (${pdfInspection.duplicateFontSubsets.join('; ')}), a classic artifact of in-place number editing.`,
+        },
+        evidence: {
+          duplicateSubsets: pdfInspection.duplicateFontSubsets,
+        },
+      });
+    }
+
+    // 1.8 Tabular X-column alignment, Y-baseline, and font-size drift checks (catches subtle number-only edits!)
+    const geom = detectTabularFieldGeometryAnomalies(pdfInspection);
+    if (geom.misalignedX.length > 0) {
+      const first = geom.misalignedX[0];
+      findings.push({
+        code: 'PDF_VALUE_COLUMN_MISALIGNMENT',
+        severity: 'high',
+        category: 'pdf_structure',
+        penalty: 26,
+        title: {
+          ar: `انحراف أفقي في خانة «${first.label}» بمقدار ${first.deltaPt}pt عن عمود القيم`,
+          fr: `Décalage horizontal sur « ${first.label} » (${first.deltaPt}pt hors colonne)`,
+          en: `Horizontal column shift on "${first.label}" (${first.deltaPt}pt off value column)`,
+        },
+        detail: {
+          ar: `القيمة (${first.value}) تبدأ عند X=${first.x} بينما بقية قيم الوصل مصطفّة بدقة عند X=${first.expectedX}. يشير هذا بقوة إلى استبدال الرقم يدوياً.`,
+          fr: `La valeur (${first.value}) est placée à X=${first.x} au lieu de X=${first.expectedX} comme les autres champs.`,
+          en: `Value "${first.value}" starts at X=${first.x} instead of the aligned column X=${first.expectedX}, strongly indicating manual in-place replacement.`,
+        },
+        evidence: {
+          field: first.label,
+          value: first.value,
+          x: first.x,
+          expectedX: first.expectedX,
+          deltaPt: first.deltaPt,
+        },
+      });
+    }
+
+    if (geom.misalignedBaseline.length > 0) {
+      const first = geom.misalignedBaseline[0];
+      findings.push({
+        code: 'PDF_BASELINE_MISALIGNMENT',
+        severity: 'high',
+        category: 'pdf_structure',
+        penalty: 22,
+        title: {
+          ar: `انحراف خط الأساس (Baseline) في خانة «${first.label}» بمقدار ${first.deltaY}pt`,
+          fr: `Décalage vertical (baseline) sur « ${first.label} » (${first.deltaY}pt)`,
+          en: `Vertical baseline shift on "${first.label}" (${first.deltaY}pt off label row)`,
+        },
+        detail: {
+          ar: `القيمة (${first.value}) غير مصطفّة عمودياً مع التسمية المقابلة لها بخلاف بقية سطور الوصل.`,
+          fr: `La valeur (${first.value}) n’est pas alignée sur la ligne de base de son libellé.`,
+          en: `Value "${first.value}" sits off the vertical baseline of its label compared to other aligned rows.`,
+        },
+        evidence: {
+          field: first.label,
+          value: first.value,
+          deltaY: first.deltaY,
+        },
+      });
+    }
+
+    if (geom.fontSizeMismatches.length > 0) {
+      const first = geom.fontSizeMismatches[0];
+      findings.push({
+        code: 'PDF_VALUE_FONTSIZE_MISMATCH',
+        severity: 'high',
+        category: 'pdf_structure',
+        penalty: 24,
+        title: {
+          ar: `اختلاف حجم الخط في خانة «${first.label}» (${first.fontSize}pt مقابل ${first.expectedSize}pt)`,
+          fr: `Taille de police incohérente sur « ${first.label} » (${first.fontSize}pt vs ${first.expectedSize}pt)`,
+          en: `Font size mismatch on "${first.label}" (${first.fontSize}pt vs ${first.expectedSize}pt)`,
+        },
+        detail: {
+          ar: `جميع القيم في وصل BaridiMob تستخدم نفس حجم الخط (${first.expectedSize}pt)؛ اختلاف حجم «${first.value}» مؤشر قوي على التعديل.`,
+          fr: `Toutes les valeurs utilisent ${first.expectedSize}pt ; « ${first.value} » est rendu en ${first.fontSize}pt.`,
+          en: `Receipt value rows normally share an identical font size (${first.expectedSize}pt); "${first.value}" renders at ${first.fontSize}pt.`,
+        },
+        evidence: {
+          field: first.label,
+          value: first.value,
+          fontSize: first.fontSize,
+          expectedSize: first.expectedSize,
+        },
+      });
+    }
+
+    // 1.9 DIY / Browser Print-to-PDF generators or stripped metadata (common when trying to hide edits!)
+    if (pdfInspection.matchedDiyGeneratorSignatures.length > 0) {
+      const tools = pdfInspection.matchedDiyGeneratorSignatures.join(', ');
+      findings.push({
+        code: 'PDF_DIY_OR_PRINT_GENERATOR',
+        severity: 'high',
+        category: 'metadata',
+        penalty: 30,
+        title: {
+          ar: `تم توليد أو إعادة تصدير الملف بأداة غير رسمية: ${tools}`,
+          fr: `PDF généré ou ré-exporté via un outil non officiel : ${tools}`,
+          en: `PDF generated or re-exported with non-official tool: ${tools}`,
+        },
+        detail: {
+          ar: `الوصولات الأصلية لـ BaridiMob لا تُولَّد عبر الطباعة من المتصفح أو سكربتات (${tools})؛ غالباً تُستخدم هذه الأدوات لإعادة طباعة وصل معدّل وإخفاء أثر التعديل.`,
+          fr: `Les reçus officiels ne sont jamais produits par (${tools}) ; ces outils servent souvent à aplatir un reçu falsifié.`,
+          en: `Genuine BaridiMob receipts are not created via browser Print-to-PDF or DIY scripts (${tools}), which are often used to flatten forged PDFs.`,
+        },
+        evidence: {
+          generators: pdfInspection.matchedDiyGeneratorSignatures,
+        },
+      });
+    } else if (!pdfInspection.producer && !pdfInspection.creator && !pdfInspection.creationDateRaw) {
+      findings.push({
+        code: 'PDF_METADATA_STRIPPED',
+        severity: 'medium',
+        category: 'metadata',
+        penalty: 18,
+        title: {
+          ar: 'البيانات الوصفية لملف PDF محذوفة بالكامل (/Producer و/CreationDate فارغة)',
+          fr: 'Métadonnées PDF entièrement supprimées (/Producer et /CreationDate absents)',
+          en: 'PDF metadata completely stripped (/Producer and /CreationDate missing)',
+        },
+        detail: {
+          ar: 'الوصولات الأصلية الصادرة من خوادم الدفع تحتوي عادةً على بيانات المولّد وتاريخ الإنشاء؛ مسحها بالكامل قد يكون محاولة لإخفاء أداة التعديل.',
+          fr: 'Les reçus serveur incluent normalement un producteur et une date de création ; leur suppression totale est suspecte.',
+          en: 'Server-generated receipts normally include generator metadata and timestamps; completely stripped metadata is a common anti-forensic tactic.',
         },
       });
     }

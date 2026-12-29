@@ -4,6 +4,7 @@ import type { ImageRgbaData } from './types.js';
 export type SyntheticFixtureId =
   | 'baridimob-genuine-pdf'
   | 'baridimob-forged-ilovepdf'
+  | 'baridimob-subtle-number-edit-pdf'
   | 'baridimob-invalid-rip-pdf'
   | 'satim-genuine-pdf'
   | 'screenshot-clean-png'
@@ -37,36 +38,46 @@ function buildSyntheticPdf(config: {
   creationDate: string;
   modDate: string;
   xmpCreatorTool?: string;
-  lines: Array<{ text: string; x: number; y: number; font?: string; size?: number }>;
+  minimalistWhiteLayout?: boolean;
+  lines: Array<{ text: string; x: number; y: number; font?: string; size?: number; color?: string }>;
   extraFonts?: Array<{ alias: string; baseFont: string }>;
-  whiteoutRect?: { x: number; y: number; w: number; h: number };
+  whiteoutRect?: { x: number; y: number; w: number; h: number; replacementText?: string; replacementSize?: number; replacementX?: number; replacementY?: number };
   addFreeTextAnnot?: boolean;
   addIncrementalRevision?: boolean;
 }): Uint8Array {
   const fonts = [
-    { alias: 'F1', baseFont: 'Helvetica' },
-    { alias: 'F2', baseFont: 'Helvetica-Bold' },
+    { alias: 'F1', baseFont: 'ABCDEF+Helvetica' },
+    { alias: 'F2', baseFont: 'ABCDEF+Helvetica-Bold' },
     ...(config.extraFonts ?? []),
   ];
 
-  // Build content stream
-  const ops: string[] = [
-    '0.08 0.16 0.25 rg',
-    '0 740 420 60 re f',
-  ];
+  const ops: string[] = [];
+  if (config.minimalistWhiteLayout) {
+    // Minimalist white A4 BaridiMob-style test specimen layout (with unmistakable red watermark banner!)
+    ops.push('0.86 0.14 0.14 rg 0 806 595 36 re f');
+    ops.push('1 1 1 rg BT /F2 11 Tf 1 0 0 1 115 820 Tm (SYNTHETIC TEST SPECIMEN - NOT A REAL RECEIPT) Tj ET');
+    ops.push('0.1 0.1 0.1 RG 0.8 w 40 706 m 555 706 l S');
+  } else {
+    ops.push('0.08 0.16 0.25 rg');
+    ops.push('0 740 420 60 re f');
+  }
 
   for (const line of config.lines) {
     const font = line.font ?? 'F1';
     const size = line.size ?? 11;
-    const isHeader = line.y >= 750;
-    ops.push(isHeader ? '1 1 1 rg' : '0.12 0.14 0.18 rg');
+    const isHeader = !config.minimalistWhiteLayout && line.y >= 750;
+    ops.push(line.color ?? (isHeader ? '1 1 1 rg' : '0.08 0.08 0.10 rg'));
     ops.push(`BT /${font} ${size} Tf 1 0 0 1 ${line.x} ${line.y} Tm (${escapePdfLiteral(line.text)}) Tj ET`);
   }
 
   if (config.whiteoutRect) {
     const r = config.whiteoutRect;
+    const repText = r.replacementText ?? '45000.00 DZD';
+    const repSize = r.replacementSize ?? 12;
+    const repX = r.replacementX ?? r.x + 2;
+    const repY = r.replacementY ?? r.y + 4;
     ops.push(`1 1 1 rg ${r.x} ${r.y} ${r.w} ${r.h} re f`);
-    ops.push(`0.1 0.1 0.1 rg BT /${fonts[fonts.length - 1].alias} 12 Tf 1 0 0 1 ${r.x + 2} ${r.y + 4} Tm (45000.00 DZD) Tj ET`);
+    ops.push(`0.08 0.08 0.10 rg BT /${fonts[fonts.length - 1].alias} ${repSize} Tf 1 0 0 1 ${repX} ${repY} Tm (${escapePdfLiteral(repText)}) Tj ET`);
   }
 
   const streamBody = ops.join('\n');
@@ -77,15 +88,15 @@ function buildSyntheticPdf(config: {
   // 2: Pages
   objects.push(`2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`);
 
-  // Build font dict entries (starting at obj 6+)
   const fontObjStart = 8;
   const fontDictRefs = fonts
     .map((f, idx) => `/${f.alias} ${fontObjStart + idx} 0 R`)
     .join(' ');
 
+  const mediaBox = config.minimalistWhiteLayout ? '[0 0 595 842]' : '[0 0 420 800]';
   // 3: Page
   objects.push(
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 800] /Resources << /Font << ${fontDictRefs} >> >> /Contents 4 0 R${
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox ${mediaBox} /Resources << /Font << ${fontDictRefs} >> >> /Contents 4 0 R${
       config.addFreeTextAnnot ? ' /Annots [6 0 R]' : ''
     } >>\nendobj\n`
   );
@@ -445,6 +456,54 @@ export function getSyntheticFixture(id: SyntheticFixtureId): SyntheticFixture {
       };
     }
 
+    case 'baridimob-subtle-number-edit-pdf': {
+      // Clearly watermarked minimalist 2-column A4 BaridiMob test specimen simulating a smart in-place number-only edit
+      const bytes = buildSyntheticPdf({
+        producer: 'Skia/PDF m131 Google Chrome',
+        creator: '',
+        creationDate: "D:20261229110630+01'00'",
+        modDate: "D:20261229110630+01'00'",
+        minimalistWhiteLayout: true,
+        extraFonts: [{ alias: 'F3', baseFont: 'ZZZYYY+Helvetica' }],
+        whiteoutRect: {
+          x: 248,
+          y: 654,
+          w: 88,
+          h: 17,
+          replacementText: '8000.00',
+          replacementSize: 11.6,
+          replacementX: 253.5,
+          replacementY: 662.2,
+        },
+        lines: [
+          { text: 'Algeria Poste', x: 255, y: 760, font: 'F1', size: 11 },
+          { text: 'Receipt for operation in the system BaridiMob', x: 175, y: 742, font: 'F1', size: 11 },
+          { text: 'Amount', x: 90, y: 660, font: 'F1', size: 11 },
+          { text: 'Operation date:', x: 90, y: 636, font: 'F1', size: 11 },
+          { text: '29.12.2026 11:06:26', x: 250, y: 636, font: 'F1', size: 11 },
+          { text: 'Recipient:', x: 90, y: 612, font: 'F1', size: 11 },
+          { text: merchantRip, x: 250, y: 612, font: 'F1', size: 11 },
+          { text: 'Operation type:', x: 90, y: 588, font: 'F1', size: 11 },
+          { text: 'TRANSFER', x: 250, y: 588, font: 'F1', size: 11 },
+          { text: 'External id:', x: 90, y: 564, font: 'F1', size: 11 },
+          { text: '010000000009', x: 250, y: 564, font: 'F1', size: 11 },
+          { text: 'Baridimob', x: 268, y: 88, font: 'F1', size: 10 },
+          { text: 'Quartier des affaires, 16024, Bab Ezzouar, Algeria', x: 162, y: 70, font: 'F1', size: 10 },
+        ],
+      });
+      return {
+        id,
+        fileName: 'baridimob_subtle_number_edit_specimen.pdf',
+        mimeType: 'application/pdf',
+        bytes,
+        expectedReceiverRip: merchantRip,
+        expectedAmountDzd: 8000,
+        descriptionAr: 'نموذج اختبار (بلا عمولة، تصميم جدولي بسيط) تم تعديل خانة المبلغ فيه فقط: انحراف عمود 3.5pt، حجم خط 11.6pt، ونسخة خط مزدوجة!',
+        descriptionFr: 'Spécimen minimaliste à 2 colonnes où seul le montant a été modifié : décalage 3.5pt, taille 11.6pt et double sous-ensemble de police !',
+        descriptionEn: 'Watermarked minimalist 2-column specimen with subtle Amount-only edit: 3.5pt column shift, 11.6pt size drift, duplicate font subset & Skia/PDF re-export!',
+      };
+    }
+
     case 'baridimob-invalid-rip-pdf': {
       // Corrupt last digit of merchant RIP (91 -> 95) so Mod-97 checksum fails!
       const badRip = `${merchantRip.slice(0, 18)}95`;
@@ -554,6 +613,7 @@ export function getSyntheticFixture(id: SyntheticFixtureId): SyntheticFixture {
 export const ALL_SYNTHETIC_FIXTURE_IDS: ReadonlyArray<SyntheticFixtureId> = [
   'baridimob-genuine-pdf',
   'baridimob-forged-ilovepdf',
+  'baridimob-subtle-number-edit-pdf',
   'baridimob-invalid-rip-pdf',
   'satim-genuine-pdf',
   'screenshot-clean-png',

@@ -33,6 +33,23 @@ export const PDF_EDITOR_SIGNATURES: ReadonlyArray<{ id: string; label: string; p
   { id: 'pixellab', label: 'PixelLab', pattern: /pixellab/i },
   { id: 'snapseed', label: 'Snapseed', pattern: /snapseed/i },
   { id: 'fake_receipt_gen', label: 'Fake Receipt Generator Signature', pattern: /fake.*receipt|baridi.*fake|generateur.*recu/i },
+  { id: 'pdf_xchange', label: 'PDF-XChange Editor', pattern: /pdf-xchange|tracker software/i },
+  { id: 'pdf_expert', label: 'PDF Expert / Readdle', pattern: /pdf expert|readdle/i },
+  { id: 'master_pdf', label: 'Master PDF Editor', pattern: /master pdf/i },
+  { id: 'phantom_pdf', label: 'Foxit PhantomPDF', pattern: /phantompdf/i },
+];
+
+/**
+ * Browser Print-to-PDF & DIY script generators that should NEVER produce a genuine BaridiMob server PDF.
+ */
+export const DIY_OR_BROWSER_PDF_SIGNATURES: ReadonlyArray<{ id: string; label: string; pattern: RegExp }> = [
+  { id: 'skia_chrome', label: 'Chrome / Skia Print-to-PDF', pattern: /skia\/pdf|chromium|google chrome|headlesschrome/i },
+  { id: 'firefox_cairo', label: 'Firefox / Cairo Print-to-PDF', pattern: /mozilla|cairo\s+\d/i },
+  { id: 'pdf_lib', label: 'pdf-lib (JS Script)', pattern: /pdf-lib/i },
+  { id: 'jspdf', label: 'jsPDF (JS Script)', pattern: /jspdf/i },
+  { id: 'pypdf', label: 'PyPDF / ReportLab / FPDF (Python Script)', pattern: /pypdf|pypdf2|reportlab|fpdf|pymupdf|fitz/i },
+  { id: 'ghostscript', label: 'Ghostscript / qpdf (PDF Re-writer)', pattern: /ghostscript|gpl ghostscript|qpdf/i },
+  { id: 'weasyprint', label: 'WeasyPrint / Puppeteer', pattern: /weasyprint|puppeteer|playwright/i },
 ];
 
 /**

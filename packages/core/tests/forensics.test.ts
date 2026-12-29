@@ -416,5 +416,40 @@ describe('Additional Adversarial Edge Cases', () => {
     expect(report.extractedFields.timestampRaw).toBe('29.12.2026 11:06:26');
     expect(report.verdict).toBe('LIKELY_AUTHENTIC');
   });
+
+  it('catches subtle in-place number-only editing on a minimalist BaridiMob PDF (X-column shift, baseline drift, font-size mismatch, duplicate font subset, stripped metadata)', async () => {
+    // Simulates a smart forger who took a minimalist 2-column BaridiMob PDF, stripped /Producer,
+    // kept single %%EOF, and ONLY edited the Amount value (shifted 3.5pt X, 2.2pt Y, 11.6pt size, 2nd Helvetica subset!)
+    const stream = [
+      'BT /F1 11 Tf 1 0 0 1 255 760 Tm (Algeria Poste) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 175 742 Tm (Receipt for operation in the system BaridiMob) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 90 660 Tm (Amount) Tj ET',
+      'BT /F3 11.6 Tf 1 0 0 1 253.5 662.2 Tm (8000.00) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 90 636 Tm (Operation date:) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 250 636 Tm (29.12.2026 11:06:26) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 90 612 Tm (Recipient:) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 250 612 Tm (00799999000000020091) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 90 588 Tm (Operation type:) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 250 588 Tm (TRANSFER) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 90 564 Tm (External id:) Tj ET',
+      'BT /F1 11 Tf 1 0 0 1 250 564 Tm (010000000002) Tj ET',
+      'BT /F1 10 Tf 1 0 0 1 160 70 Tm (Quartier des affaires, 16024, Bab Ezzouar, Algeria) Tj ET',
+    ].join('\n');
+    const pdf = `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F3 7 0 R >> >> /Contents 4 0 R >> endobj\n4 0 obj << /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n5 0 obj << >> endobj\n6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Helvetica >> endobj\n7 0 obj << /Type /Font /Subtype /Type1 /BaseFont /ZZZYYY+Helvetica >> endobj\ntrailer << /Size 8 /Root 1 0 R /Info 5 0 R >>\nstartxref\n0\n%%EOF\n`;
+
+    const report = await analyzeReceipt(
+      { fileName: 'subtle_number_edit.pdf', mimeType: 'application/pdf', bytes: new TextEncoder().encode(pdf) },
+      { expectedReceiverRip: '00799999000000020091', expectedAmountDzd: 8000, now: FIXED_NOW }
+    );
+
+    const codes = report.findings.map((f) => f.code);
+    expect(codes).toContain('PDF_DUPLICATE_FONT_SUBSET');
+    expect(codes).toContain('PDF_VALUE_COLUMN_MISALIGNMENT');
+    expect(codes).toContain('PDF_BASELINE_MISALIGNMENT');
+    expect(codes).toContain('PDF_VALUE_FONTSIZE_MISMATCH');
+    expect(codes).toContain('PDF_METADATA_STRIPPED');
+    expect(report.verdict).toBe('LIKELY_FORGED');
+    expect(report.trustScore).toBeLessThan(20);
+  });
 });
 

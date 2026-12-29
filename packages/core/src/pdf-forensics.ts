@@ -1,4 +1,8 @@
-import { matchEditorSignatures, PDF_EDITOR_SIGNATURES } from './profiles.js';
+import {
+  DIY_OR_BROWSER_PDF_SIGNATURES,
+  matchEditorSignatures,
+  PDF_EDITOR_SIGNATURES,
+} from './profiles.js';
 import type { PdfForensicInspection, PdfTextRun, WhiteoutBox } from './types.js';
 
 const MAX_INFLATED_BYTES_PER_STREAM = 5 * 1024 * 1024; // 5 MB anti-zip-bomb cap
@@ -406,10 +410,14 @@ export async function inspectPdfForensics(bytes: Uint8Array): Promise<PdfForensi
   const xmpProducer = extractXmpTag(latin1, 'pdf:Producer');
   const xmpModifyDate = extractXmpTag(latin1, 'xmp:ModifyDate');
 
-  // Check against known PDF editor signatures
+  // Check against known PDF editor signatures & DIY/browser print-to-PDF generators
   const matchedEditorSignatures = matchEditorSignatures(
     [producer, creator, author, xmpCreatorTool, xmpProducer],
     PDF_EDITOR_SIGNATURES
+  );
+  const matchedDiyGeneratorSignatures = matchEditorSignatures(
+    [producer, creator, xmpCreatorTool, xmpProducer],
+    DIY_OR_BROWSER_PDF_SIGNATURES
   );
 
   // Fonts, font families & alias -> BaseFont resolution (e.g. /F2 9 0 R -> /BaseFont /Helvetica-Bold)
@@ -445,6 +453,22 @@ export async function inspectPdfForensics(bytes: Uint8Array): Promise<PdfForensi
   }
   const fonts = Array.from(fontSet);
   const uniqueFontFamilies = Array.from(new Set(fonts.map(normalizeFontFamily)));
+
+  // Detect duplicate font subsets of the exact same PostScript style name (e.g. ABCDEF+ArialMT & XYZQRS+ArialMT,
+  // or ABCDEF+Helvetica & un-subsetted Helvetica) — classic tell of editing a single number in-place!
+  const styleToRawFonts = new Map<string, Set<string>>();
+  for (const rawFont of fonts) {
+    const exactStyle = rawFont.replace(/^\//, '').replace(/^[A-Z]{6}\+/, '');
+    const bucket = styleToRawFonts.get(exactStyle) ?? new Set<string>();
+    bucket.add(rawFont);
+    styleToRawFonts.set(exactStyle, bucket);
+  }
+  const duplicateFontSubsets: string[] = [];
+  for (const [styleName, rawSet] of styleToRawFonts.entries()) {
+    if (rawSet.size >= 2) {
+      duplicateFontSubsets.push(`${styleName} (${Array.from(rawSet).join(' vs ')})`);
+    }
+  }
 
   // Annotations & AcroForm overlays
   const annotMatches = latin1.match(/\/Type\s*\/Annot\b|\/Annots\s*\[/g) ?? [];
@@ -531,8 +555,10 @@ export async function inspectPdfForensics(bytes: Uint8Array): Promise<PdfForensi
     xmpProducer,
     xmpModifyDate,
     matchedEditorSignatures,
+    matchedDiyGeneratorSignatures,
     fonts,
     uniqueFontFamilies,
+    duplicateFontSubsets,
     fontAliasMap,
     annotationCount,
     freeTextAnnotationCount,

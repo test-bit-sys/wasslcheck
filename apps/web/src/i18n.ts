@@ -23,6 +23,7 @@ export interface UiStrings {
   sampleCleanBaridi: string;
   sampleCleanSatim: string;
   sampleForgedPdf: string;
+  sampleSubtleEdit: string;
   sampleBadRip: string;
   sampleTamperedPng: string;
   sampleReplay: string;
@@ -85,6 +86,7 @@ export const UI_STRINGS: Record<Locale, UiStrings> = {
     sampleCleanBaridi: 'وصل BaridiMob سليم',
     sampleCleanSatim: 'وصل SATIM سليم',
     sampleForgedPdf: 'وصل مزوّر (iLovePDF)',
+    sampleSubtleEdit: 'تعديل رقم فقط (خفي)',
     sampleBadRip: 'RIP خاطئ وفوق السقف',
     sampleTamperedPng: 'لقطة شاشة (Photoshop)',
     sampleReplay: 'محاكاة تكرار وصل',
@@ -152,6 +154,7 @@ export const UI_STRINGS: Record<Locale, UiStrings> = {
     sampleCleanBaridi: 'BaridiMob authentique',
     sampleCleanSatim: 'SATIM CIB valide',
     sampleForgedPdf: 'Falsifié (iLovePDF)',
+    sampleSubtleEdit: 'Chiffre modifié seul',
     sampleBadRip: 'RIP invalide / hors plafond',
     sampleTamperedPng: 'Capture (Photoshop)',
     sampleReplay: 'Simulation rejeu',
@@ -219,6 +222,7 @@ export const UI_STRINGS: Record<Locale, UiStrings> = {
     sampleCleanBaridi: 'Clean BaridiMob PDF',
     sampleCleanSatim: 'Clean SATIM CIB',
     sampleForgedPdf: 'Forged (iLovePDF)',
+    sampleSubtleEdit: 'Subtle Number Edit',
     sampleBadRip: 'Invalid RIP / Over-limit',
     sampleTamperedPng: 'Edited (Photoshop)',
     sampleReplay: 'Replay Attack Demo',

@@ -111,8 +111,10 @@ export interface PdfForensicInspection {
   xmpProducer: string | null;
   xmpModifyDate: string | null;
   matchedEditorSignatures: string[];
+  matchedDiyGeneratorSignatures: string[];
   fonts: string[];
   uniqueFontFamilies: string[];
+  duplicateFontSubsets: string[];
   fontAliasMap: Record<string, string>;
   annotationCount: number;
   freeTextAnnotationCount: number;
