@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WasslCheck — فحص الوصل محلياً</title>
+    <style>
+      body {
+        margin: 0;
+        width: 420px;
+        min-height: 520px;
+        background: #07110e;
+        color: #ecf6f1;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        padding: 14px;
+        box-sizing: border-box;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #1e3b31;
+      }
+      .brand {
+        font-weight: 700;
+        font-size: 1rem;
+        color: #10b981;
+      }
+      .pill {
+        font-size: 0.72rem;
+        background: rgba(16, 185, 129, 0.14);
+        color: #10b981;
+        border: 1px solid #2d5949;
+        border-radius: 999px;
+        padding: 3px 9px;
+      }
+      .box {
+        background: #11241e;
+        border: 1px solid #1e3b31;
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 12px;
+      }
+      .drop {
+        border: 2px dashed #2d5949;
+        border-radius: 10px;
+        padding: 16px 10px;
+        text-align: center;
+        cursor: pointer;
+        font-size: 0.85rem;
+      }
+      input[type='text'] {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid #1e3b31;
+        background: #091512;
+        color: #ecf6f1;
+        font-family: monospace;
+        direction: ltr;
+        margin-top: 6px;
+      }
+      .verdict {
+        padding: 12px;
+        border-radius: 10px;
+        margin-bottom: 10px;
+        font-size: 0.88rem;
+      }
+      .v-ok { background: rgba(16, 185, 129, 0.16); border: 1px solid #10b981; }
+      .v-warn { background: rgba(245, 158, 11, 0.16); border: 1px solid #f59e0b; }
+      .v-bad { background: rgba(239, 68, 68, 0.18); border: 1px solid #ef4444; }
+      .finding {
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: #091512;
+        border: 1px solid #1e3b31;
+        margin-bottom: 7px;
+        font-size: 0.8rem;
+      }
+      .finding strong { display: block; margin-bottom: 3px; }
+      .muted { color: #93b3a6; font-size: 0.78rem; }
+      .btn {
+        background: #10b981;
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 7px 12px;
+        cursor: pointer;
+        font-weight: 600;
+        font-family: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="head">
+      <div class="brand">🛡️ وصل شيك — WasslCheck</div>
+      <span class="pill">100% محلي</span>
+    </div>
+
+    <div class="box">
+      <label class="muted">رقم RIP الخاص بك للمطابقة (يُحفظ محلياً):</label>
+      <input type="text" id="merchant-rip" placeholder="00799999000000020091" />
+    </div>
+
+    <div class="box">
+      <div class="drop" id="ext-drop">
+        اسحب وصل PDF أو صورة هنا — أو اضغط <strong>Ctrl+V</strong> للصق لقطة شاشة من واتساب
+        <input type="file" id="ext-file" accept=".pdf,image/png,image/jpeg,image/webp" hidden />
+      </div>
+    </div>
+
+    <div id="ext-result">
+      <div class="box muted" style="text-align:center;">
+        جاهز للفحص الجنائي المحلي لوصولات BaridiMob وSATIM.
+      </div>
+    </div>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

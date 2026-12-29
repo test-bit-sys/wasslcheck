@@ -1,0 +1,26 @@
+{
+  "name": "wasslcheck-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source, 100% local forensic authenticity verifier for Algerian payment receipts (BaridiMob, ECCP, SATIM CIB/Edahabia).",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@wasslcheck/core && npm run build --workspace=@wasslcheck/cli && npm run build --workspace=@wasslcheck/web && npm run build --workspace=@wasslcheck/extension",
+    "test": "npm run test --workspace=@wasslcheck/core && npm run test --workspace=@wasslcheck/cli",
+    "typecheck": "npm run typecheck --workspace=@wasslcheck/core && npm run typecheck --workspace=@wasslcheck/cli && npm run typecheck --workspace=@wasslcheck/web && npm run typecheck --workspace=@wasslcheck/extension",
+    "dev:web": "npm run dev --workspace=@wasslcheck/web",
+    "cli": "npm run start --workspace=@wasslcheck/cli --"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

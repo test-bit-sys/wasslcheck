@@ -1,0 +1,20 @@
+{
+  "name": "@wasslcheck/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "100% client-side privacy-first Algerian receipt forensic studio.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@wasslcheck/core": "0.1.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  },
+  "license": "MIT"
+}
