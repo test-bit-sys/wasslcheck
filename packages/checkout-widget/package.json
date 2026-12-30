@@ -1,0 +1,16 @@
+{
+  "name": "@wasslcheck/checkout-widget",
+  "version": "0.1.0",
+  "description": "Drop-in Shadow-DOM BaridiMob checkout modal & embeddable widget powered by WasslCheck.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node ./scripts/bundle.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  },
+  "license": "MIT"
+}

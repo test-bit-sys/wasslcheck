@@ -1,0 +1,249 @@
+import { describe, expect, it } from 'vitest';
+import { ccpToRip } from '@wasslcheck/core';
+import {
+  CheckoutEngine,
+  parseAlgeriePosteNotification,
+  signWebhookPayload,
+  verifyWebhookSignature,
+} from '../src/index.js';
+
+const MERCHANT_RIP = ccpToRip('200').rip; // 00799999000000020091
+const OTHER_RIP = ccpToRip('1012344597').rip;
+
+function makeBaridiMobPdf(opts: {
+  amountDzd: number;
+  recipientRip: string;
+  txId: string;
+  dateStr: string;
+  pdfDate: string;
+  producer?: string;
+  tamperAmount?: boolean;
+}): string {
+  const amountOp = opts.tamperAmount
+    ? `1 1 1 rg 248 654 90 17 re f\n0.08 0.08 0.10 rg BT /F3 11.8 Tf 1 0 0 1 254.5 662.2 Tm (${opts.amountDzd.toFixed(2)}) Tj ET`
+    : `BT /F1 11 Tf 1 0 0 1 250 660 Tm (${opts.amountDzd.toFixed(2)}) Tj ET`;
+
+  const stream = [
+    'BT /F1 11 Tf 1 0 0 1 255 760 Tm (Algeria Poste) Tj ET',
+    'BT /F1 11 Tf 1 0 0 1 175 742 Tm (Receipt for operation in the system BaridiMob) Tj ET',
+    'BT /F1 11 Tf 1 0 0 1 90 660 Tm (Amount) Tj ET',
+    amountOp,
+    'BT /F1 11 Tf 1 0 0 1 90 636 Tm (Operation date:) Tj ET',
+    `BT /F1 11 Tf 1 0 0 1 250 636 Tm (${opts.dateStr}) Tj ET`,
+    'BT /F1 11 Tf 1 0 0 1 90 612 Tm (Recipient:) Tj ET',
+    `BT /F1 11 Tf 1 0 0 1 250 612 Tm (${opts.recipientRip}) Tj ET`,
+    'BT /F1 11 Tf 1 0 0 1 90 588 Tm (Operation type:) Tj ET',
+    'BT /F1 11 Tf 1 0 0 1 250 588 Tm (TRANSFER) Tj ET',
+    'BT /F1 11 Tf 1 0 0 1 90 564 Tm (External id:) Tj ET',
+    `BT /F1 11 Tf 1 0 0 1 250 564 Tm (${opts.txId}) Tj ET`,
+    'BT /F1 10 Tf 1 0 0 1 162 70 Tm (Quartier des affaires, 16024, Bab Ezzouar, Algeria) Tj ET',
+  ].join('\n');
+
+  const fontRefs = opts.tamperAmount ? '/F1 6 0 R /F3 7 0 R' : '/F1 6 0 R';
+  const extraFont = opts.tamperAmount
+    ? '7 0 obj << /Type /Font /Subtype /Type1 /BaseFont /ZZZYYY+Helvetica >> endobj\n'
+    : '';
+  const producer = opts.producer ?? (opts.tamperAmount ? 'iLovePDF Online Editor' : 'OpenPDF 1.3.30');
+
+  const pdf = `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << ${fontRefs} >> >> /Contents 4 0 R >> endobj\n4 0 obj << /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n5 0 obj << /Producer (${producer}) /CreationDate (${opts.pdfDate}) /ModDate (${opts.pdfDate}) >> endobj\n6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Helvetica >> endobj\n${extraFont}trailer << /Size 8 /Root 1 0 R /Info 5 0 R >>\nstartxref\n0\n%%EOF\n`;
+  return Buffer.from(pdf, 'utf-8').toString('base64');
+}
+
+describe('HMAC-SHA256 Webhooks & Algérie Poste Notification Parser', () => {
+  it('signs and verifies HMAC-SHA256 webhook payloads accurately', () => {
+    const body = JSON.stringify({ type: 'payment.confirmed', orderId: 'ORD-1' });
+    const sig = signWebhookPayload(body, 'whsec_test_123', 1767090000);
+    expect(verifyWebhookSignature(body, sig, 'whsec_test_123', 300, 1767090050).valid).toBe(true);
+    expect(verifyWebhookSignature(`${body} `, sig, 'whsec_test_123', 300, 1767090050).valid).toBe(false);
+    expect(verifyWebhookSignature(body, sig, 'whsec_wrong', 300, 1767090050).valid).toBe(false);
+    expect(verifyWebhookSignature(body, sig, 'whsec_test_123', 300, 1767091000).valid).toBe(false);
+  });
+
+  it('parses French, Arabic & English Algérie Poste credit notifications and ignores outgoing debits', () => {
+    const fr = parseAlgeriePosteNotification(
+      'Algérie Poste: Vous avez reçu un virement de 2 507,00 DZD sur votre compte CCP.'
+    );
+    expect(fr.isIncomingCredit).toBe(true);
+    expect(fr.amountDzd).toBe(2507);
+
+    const ar = parseAlgeriePosteNotification('بريد الجزائر: تم استلام تحويل بمبلغ 4512 دج في حسابك.');
+    expect(ar.isIncomingCredit).toBe(true);
+    expect(ar.amountDzd).toBe(4512);
+
+    const outgoing = parseAlgeriePosteNotification('Algérie Poste: Votre compte a été débité de 2507.00 DZD.');
+    expect(outgoing.isIncomingCredit).toBe(false);
+  });
+});
+
+describe('CheckoutEngine — Dual-Tier BaridiMob Automated Verification', () => {
+  const now = new Date('2026-12-30T12:00:00+01:00');
+  const receiptTime = new Date('2026-12-30T12:03:00+01:00');
+
+  function makeEngine() {
+    const deliveredWebhooks: Array<{ url: string; body: string; headers: Record<string, string> }> = [];
+    const engine = new CheckoutEngine({
+      merchantRip: MERCHANT_RIP,
+      merchantName: 'Test Store DZ',
+      webhookSecret: 'whsec_secret_999',
+      signalSecret: 'sigsec_secret_999',
+      adminApiKey: 'admin_999',
+      defaultAutoApproveMaxDzd: 1500,
+      defaultRequireBankSignal: true,
+      defaultWebhookUrl: 'https://merchant.example.dz/webhooks/wasslcheck',
+      webhookDispatcher: async (url, body, headers) => {
+        deliveredWebhooks.push({ url, body, headers });
+        return { ok: true, status: 200 };
+      },
+    });
+    return { engine, deliveredWebhooks };
+  }
+
+  it('allocates distinct unique amounts across concurrent sessions with identical base price', () => {
+    const { engine } = makeEngine();
+    const s1 = engine.createSession({ orderId: 'ORD-1', baseAmountDzd: 2500 }, now);
+    const s2 = engine.createSession({ orderId: 'ORD-2', baseAmountDzd: 2500 }, now);
+    const s3 = engine.createSession({ orderId: 'ORD-3', baseAmountDzd: 2500 }, now);
+
+    const amounts = new Set([s1.payableAmountDzd, s2.payableAmountDzd, s3.payableAmountDzd]);
+    expect(amounts.size).toBe(3);
+    expect(s1.payableAmountDzd).toBeGreaterThan(2500);
+    expect(s1.payableAmountDzd).toBeLessThanOrEqual(2599);
+  });
+
+  it('rejects a forged in-place number-edited PDF instantly and never confirms the order', async () => {
+    const { engine, deliveredWebhooks } = makeEngine();
+    const session = engine.createSession({ orderId: 'ORD-FORGED', baseAmountDzd: 2500 }, now);
+
+    const forgedBase64 = makeBaridiMobPdf({
+      amountDzd: session.payableAmountDzd,
+      recipientRip: MERCHANT_RIP,
+      txId: '013199990001',
+      dateStr: '30.12.2026 12:02:10',
+      pdfDate: "D:20261230120215+01'00'",
+      tamperAmount: true,
+    });
+
+    const { session: updated, report } = await engine.submitReceipt(
+      session.id,
+      { fileName: 'forged.pdf', bytesBase64: forgedBase64 },
+      receiptTime
+    );
+
+    expect(updated.status).toBe('REJECTED');
+    expect(report.verdict).toBe('LIKELY_FORGED');
+    expect(deliveredWebhooks.some((w) => w.headers['X-WasslCheck-Event'] === 'payment.confirmed')).toBe(false);
+  });
+
+  it('completes full Dual Confirmation (Clean PDF -> RECEIPT_VERIFIED -> Algérie Poste Notification -> CONFIRMED + Signed HMAC Webhook)', async () => {
+    const { engine, deliveredWebhooks } = makeEngine();
+    const session = engine.createSession(
+      { orderId: 'ORD-DUAL', baseAmountDzd: 3000, requireBankSignal: true },
+      now
+    );
+
+    const cleanBase64 = makeBaridiMobPdf({
+      amountDzd: session.payableAmountDzd,
+      recipientRip: MERCHANT_RIP,
+      txId: '013199990042',
+      dateStr: '30.12.2026 12:02:20',
+      pdfDate: "D:20261230120225+01'00'",
+    });
+
+    // Step 1: Customer uploads clean receipt -> RECEIPT_VERIFIED (still awaiting real bank notification!)
+    const step1 = await engine.submitReceipt(
+      session.id,
+      { fileName: 'clean.pdf', bytesBase64: cleanBase64 },
+      receiptTime
+    );
+    expect(step1.session.status).toBe('RECEIPT_VERIFIED');
+    expect(step1.report.verdict).toBe('LIKELY_AUTHENTIC');
+
+    // Step 2: Merchant phone forwards real Algérie Poste credit notification with exact unique amount -> CONFIRMED!
+    const signalResult = await engine.ingestBankNotification(
+      {
+        source: 'android_notification',
+        senderLabel: 'BaridiMob',
+        messageText: `Algérie Poste: Vous avez reçu un virement de ${session.payableAmountDzd.toFixed(2)} DZD.`,
+      },
+      new Date('2026-12-30T12:04:00+01:00')
+    );
+
+    expect(signalResult.matched).toBe(true);
+    expect(signalResult.session?.status).toBe('CONFIRMED');
+    expect(signalResult.session?.confirmationMethod).toBe('dual_pdf_and_notification');
+
+    // Verify signed HMAC-SHA256 webhook was delivered
+    const confirmedWebhook = deliveredWebhooks.find(
+      (w) => w.headers['X-WasslCheck-Event'] === 'payment.confirmed'
+    );
+    expect(confirmedWebhook).toBeDefined();
+    const verify = verifyWebhookSignature(
+      confirmedWebhook!.body,
+      confirmedWebhook!.headers['X-WasslCheck-Signature'],
+      'whsec_secret_999',
+      300,
+      Math.floor(new Date('2026-12-30T12:04:05+01:00').getTime() / 1000)
+    );
+    expect(verify.valid).toBe(true);
+
+    // Step 3: Replaying the exact same clean PDF on a second order MUST be blocked!
+    const session2 = engine.createSession(
+      { orderId: 'ORD-REPLAY', baseAmountDzd: session.payableAmountDzd, useUniqueAmount: false },
+      new Date('2026-12-30T12:05:00+01:00')
+    );
+    const replayAttempt = await engine.submitReceipt(
+      session2.id,
+      { fileName: 'reused.pdf', bytesBase64: cleanBase64 },
+      new Date('2026-12-30T12:05:30+01:00')
+    );
+    expect(replayAttempt.session.status).toBe('REJECTED');
+    expect(replayAttempt.report.findings.some((f) => f.code === 'RECEIPT_REPLAY_DETECTED')).toBe(true);
+  });
+
+  it('blocks three-way scams (wrong recipient RIP) and backdated old receipts predating checkout creation', async () => {
+    const { engine } = makeEngine();
+    const session = engine.createSession({ orderId: 'ORD-SCAM', baseAmountDzd: 1000, requireBankSignal: false }, now);
+
+    // Wrong recipient RIP
+    const wrongRipPdf = makeBaridiMobPdf({
+      amountDzd: session.payableAmountDzd,
+      recipientRip: OTHER_RIP,
+      txId: '013199990077',
+      dateStr: '30.12.2026 12:01:00',
+      pdfDate: "D:20261230120105+01'00'",
+    });
+    const res1 = await engine.submitReceipt(session.id, { fileName: 'wrong_rip.pdf', bytesBase64: wrongRipPdf }, receiptTime);
+    expect(res1.session.status).toBe('REJECTED');
+
+    // Old receipt from 2 hours before checkout session was created!
+    const session2 = engine.createSession({ orderId: 'ORD-OLD', baseAmountDzd: 1000, requireBankSignal: false }, now);
+    const oldPdf = makeBaridiMobPdf({
+      amountDzd: session2.payableAmountDzd,
+      recipientRip: MERCHANT_RIP,
+      txId: '013199990088',
+      dateStr: '30.12.2026 09:30:00',
+      pdfDate: "D:20261230093005+01'00'",
+    });
+    const res2 = await engine.submitReceipt(session2.id, { fileName: 'old.pdf', bytesBase64: oldPdf }, receiptTime);
+    expect(res2.session.status).toBe('REJECTED');
+  });
+
+  it('auto-approves small low-risk orders when requireBankSignal is false and amount <= autoApproveMaxDzd', async () => {
+    const { engine, deliveredWebhooks } = makeEngine();
+    const session = engine.createSession(
+      { orderId: 'ORD-SMALL', baseAmountDzd: 800, requireBankSignal: false, autoApproveMaxDzd: 1500 },
+      now
+    );
+    const cleanPdf = makeBaridiMobPdf({
+      amountDzd: session.payableAmountDzd,
+      recipientRip: MERCHANT_RIP,
+      txId: '013199990099',
+      dateStr: '30.12.2026 12:02:00',
+      pdfDate: "D:20261230120205+01'00'",
+    });
+    const res = await engine.submitReceipt(session.id, { fileName: 'small.pdf', bytesBase64: cleanPdf }, receiptTime);
+    expect(res.session.status).toBe('CONFIRMED');
+    expect(res.session.confirmationMethod).toBe('forensic_auto_approve');
+    expect(deliveredWebhooks.some((w) => w.headers['X-WasslCheck-Event'] === 'payment.confirmed')).toBe(true);
+  });
+});

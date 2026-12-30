@@ -37,13 +37,19 @@
 ```text
 wasslcheck/
 ├── packages/
-│   ├── core/        # @wasslcheck/core — المحرّك الجنائي (Zero runtime deps، يعمل في Node والمتصفح والإضافة)
-│   └── cli/         # @wasslcheck/cli  — أداة سطر الأوامر للمطورين والبوتات (Exit code 0 / 2)
+│   ├── core/            # @wasslcheck/core            — المحرّك الجنائي (Zero runtime deps، يعمل في Node والمتصفح والإضافة)
+│   ├── cli/             # @wasslcheck/cli             — أداة سطر الأوامر للمطورين والبوتات (Exit code 0 / 2)
+│   ├── checkout-server/ # @wasslcheck/checkout-server — خادم الدفع الذاتي بمبلغ فريد ومطابقة إشعارات بريد الجزائر + Webhooks موقّعة بـ HMAC
+│   └── checkout-widget/ # @wasslcheck/checkout-widget — ودجت Checkout جاهز للتضمين بسطر كود واحد (Shadow DOM)
 ├── apps/
-│   ├── web/         # @wasslcheck/web       — استوديو الفحص الجنائي عبر الويب (100% Client-Side، عربي/فرنسي/إنجليزي)
-│   └── extension/   # @wasslcheck/extension — إضافة Chrome/Edge (Manifest V3) لـ WhatsApp Web وMessenger
-├── CONTRIBUTING.md  # دليل المساهمة وإضافة بصمات الوصولات الرسمية بدون تسريب بيانات شخصية
-└── SECURITY.md      # سياسة الأمان والنطاق الدفاعي الحصري
+│   ├── web/             # @wasslcheck/web             — استوديو الفحص الجنائي عبر الويب (100% Client-Side، عربي/فرنسي/إنجليزي)
+│   └── extension/       # @wasslcheck/extension       — إضافة Chrome/Edge (Manifest V3) لـ WhatsApp Web وMessenger
+├── plugins/
+│   └── woocommerce-wasslcheck/ # إضافة WordPress / WooCommerce جاهزة للتنصيب وتأكيد الطلبات تلقائياً
+├── docs/
+│   └── android-notification-listener.md # مخطط مُرحّل إشعارات أندرويد وIMAP للتأكيد المزدوج 100%
+├── CONTRIBUTING.md      # دليل المساهمة وإضافة بصمات الوصولات الرسمية بدون تسريب بيانات شخصية
+└── SECURITY.md          # سياسة الأمان والنطاق الدفاعي الحصري
 ```
 
 ---
@@ -58,8 +64,11 @@ npm run build
 # 2. تشغيل جميع الاختبارات الجنائية (Core + CLI)
 npm test
 
-# 3. تشغيل استوديو الويب محلياً (100% Client-Side)
+# 3. تشغيل استوديو الفحص الجنائي عبر الويب (100% Client-Side)
 npm run dev:web
+
+# 4. تشغيل خادم بوابة الدفع الآلي + المتجر التجريبي ولوحة التاجر (http://127.0.0.1:4242)
+npm run dev:checkout
 ```
 
 ### استخدام أداة سطر الأوامر (CLI)

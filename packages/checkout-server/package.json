@@ -1,0 +1,21 @@
+{
+  "name": "@wasslcheck/checkout-server",
+  "version": "0.1.0",
+  "description": "Self-hosted BaridiMob checkout server with unique-amount matching, WasslCheck forensic verification, Layer-2 bank notification reconciliation, and HMAC-SHA256 webhooks.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "wasslcheck-server": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node ./dist/cli.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@wasslcheck/core": "0.1.0"
+  },
+  "license": "MIT"
+}

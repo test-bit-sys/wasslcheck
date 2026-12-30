@@ -9,10 +9,11 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@wasslcheck/core && npm run build --workspace=@wasslcheck/cli && npm run build --workspace=@wasslcheck/web && npm run build --workspace=@wasslcheck/extension",
-    "test": "npm run test --workspace=@wasslcheck/core && npm run test --workspace=@wasslcheck/cli",
-    "typecheck": "npm run typecheck --workspace=@wasslcheck/core && npm run typecheck --workspace=@wasslcheck/cli && npm run typecheck --workspace=@wasslcheck/web && npm run typecheck --workspace=@wasslcheck/extension",
+    "build": "npm run build --workspace=@wasslcheck/core && npm run build --workspace=@wasslcheck/cli && npm run build --workspace=@wasslcheck/checkout-widget && npm run build --workspace=@wasslcheck/checkout-server && npm run build --workspace=@wasslcheck/web && npm run build --workspace=@wasslcheck/extension",
+    "test": "npm run test --workspace=@wasslcheck/core && npm run test --workspace=@wasslcheck/cli && npm run test --workspace=@wasslcheck/checkout-server",
+    "typecheck": "npm run typecheck --workspace=@wasslcheck/core && npm run typecheck --workspace=@wasslcheck/cli && npm run typecheck --workspace=@wasslcheck/checkout-widget && npm run typecheck --workspace=@wasslcheck/checkout-server && npm run typecheck --workspace=@wasslcheck/web && npm run typecheck --workspace=@wasslcheck/extension",
     "dev:web": "npm run dev --workspace=@wasslcheck/web",
+    "dev:checkout": "npm run start --workspace=@wasslcheck/checkout-server",
     "cli": "npm run start --workspace=@wasslcheck/cli --"
   },
   "engines": {
