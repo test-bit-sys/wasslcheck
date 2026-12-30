@@ -451,5 +451,81 @@ describe('Additional Adversarial Edge Cases', () => {
     expect(report.verdict).toBe('LIKELY_FORGED');
     expect(report.trustScore).toBeLessThan(20);
   });
+
+  it('decodes real-world Type0 / Identity-H CIDFont PDFs using compressed /ToUnicode CMap (hex glyph IDs)', async () => {
+    const { deflateSync } = await import('node:zlib');
+
+    // Build a custom non-ASCII GID mapping where GIDs are arbitrary 2-byte codes (0x0010, 0x0011, ...)
+    const chars = 'Algeria PosteReceiptforpinsym«BM»Amunt0123456789.Oda:TNSFExdl,Qhqz ';
+    const uniqueChars = Array.from(new Set(chars.split('')));
+    const charToGid = new Map<string, number>();
+    const bfLines: string[] = [];
+    uniqueChars.forEach((ch, idx) => {
+      const gid = 0x0010 + idx;
+      charToGid.set(ch, gid);
+      const gidHex = gid.toString(16).padStart(4, '0').toUpperCase();
+      const uniHex = ch.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase();
+      bfLines.push(`<${gidHex}> <${uniHex}>`);
+    });
+
+    const encodeAsCidHex = (str: string) =>
+      '<' +
+      str
+        .split('')
+        .map((c) => (charToGid.get(c) ?? 0x0010).toString(16).padStart(4, '0').toUpperCase())
+        .join('') +
+      '>';
+
+    const cmapStream = deflateSync(
+      Buffer.from(
+        `/CIDInit /ProcSet findresource begin\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${bfLines.length} beginbfchar\n${bfLines.join('\n')}\nendbfchar\nend`,
+        'latin1'
+      )
+    );
+
+    const contentRaw = [
+      `BT /F1 11 Tf 1 0 0 1 255 760 Tm ${encodeAsCidHex('Algeria Poste')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 90 660 Tm ${encodeAsCidHex('Amount')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 250 660 Tm ${encodeAsCidHex('800.00')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 90 636 Tm ${encodeAsCidHex('Operation date:')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 250 636 Tm ${encodeAsCidHex('29.12.2026 11:06:26')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 90 612 Tm ${encodeAsCidHex('Recipient:')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 250 612 Tm ${encodeAsCidHex('00799999000000020091')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 90 588 Tm ${encodeAsCidHex('Operation type:')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 250 588 Tm ${encodeAsCidHex('TRANSFER')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 90 564 Tm ${encodeAsCidHex('External id:')} Tj ET`,
+      `BT /F1 11 Tf 1 0 0 1 250 564 Tm ${encodeAsCidHex('013165090818')} Tj ET`,
+    ].join('\n');
+    const contentCompressed = deflateSync(Buffer.from(contentRaw, 'latin1'));
+
+    const parts = [
+      Buffer.from(
+        `%PDF-1.5\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >> endobj\n4 0 obj << /Filter [/FlateDecode] /DecodeParms << /Columns 1 >> /Length ${contentCompressed.length} >>\nstream\n`,
+        'latin1'
+      ),
+      contentCompressed,
+      Buffer.from(
+        `\nendstream\nendobj\n5 0 obj << /Producer (OpenPDF 1.3.30) /CreationDate (D:20261229110630+01'00') /ModDate (D:20261229110630+01'00') >> endobj\n6 0 obj << /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+ArialMT /Encoding /Identity-H /ToUnicode 7 0 R >> endobj\n7 0 obj << /Filter /FlateDecode /Length ${cmapStream.length} >>\nstream\n`,
+        'latin1'
+      ),
+      cmapStream,
+      Buffer.from(
+        `\nendstream\nendobj\ntrailer << /Size 8 /Root 1 0 R /Info 5 0 R >>\nstartxref\n0\n%%EOF\n`,
+        'latin1'
+      ),
+    ];
+
+    const pdfBytes = new Uint8Array(Buffer.concat(parts));
+    const report = await analyzeReceipt(
+      { fileName: 'baridimob_cidfont.pdf', mimeType: 'application/pdf', bytes: pdfBytes },
+      { expectedReceiverRip: '00799999000000020091', expectedAmountDzd: 800, now: FIXED_NOW }
+    );
+
+    expect(report.extractedFields.issuer).toBe('baridimob');
+    expect(report.extractedFields.amountDzd).toBe(800);
+    expect(report.extractedFields.receiverRip).toBe('00799999000000020091');
+    expect(report.extractedFields.transactionId).toBe('013165090818');
+    expect(report.verdict).toBe('LIKELY_AUTHENTIC');
+  });
 });
 

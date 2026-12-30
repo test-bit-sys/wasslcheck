@@ -90,6 +90,7 @@ export interface WhiteoutBox {
 export interface PdfForensicInspection {
   pdfVersion: string | null;
   byteLength: number;
+  isEncrypted: boolean;
   eofCount: number;
   startXrefCount: number;
   hasIncrementalUpdates: boolean;

@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@wasslcheck/core": "0.1.0"
+    "@wasslcheck/core": "0.1.0",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "vite": "^6.2.0"

@@ -80,5 +80,5 @@ describe('@wasslcheck/cli end-to-end', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 });

@@ -15,7 +15,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@wasslcheck/core": "0.1.0"
+    "@wasslcheck/core": "0.1.0",
+    "pdfjs-dist": "^6.5.438"
   },
   "license": "MIT"
 }

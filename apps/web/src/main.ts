@@ -17,6 +17,7 @@ import {
 } from '@wasslcheck/core';
 import { ICONS } from './icons.js';
 import { UI_STRINGS } from './i18n.js';
+import { extractBrowserPdfText } from './pdfjs-browser.js';
 import './styles.css';
 
 type TabId = 'inspector' | 'banking' | 'ledger' | 'guide';
@@ -152,12 +153,15 @@ async function handleFileSelect(file: File): Promise<void> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const isImage =
     file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name);
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
   const rgba = isImage ? await decodeImageFileToRgba(file) : undefined;
+  const pdfFallbackText = isPdf ? (await extractBrowserPdfText(bytes)) ?? undefined : undefined;
   state.loadedFile = {
     fileName: file.name || 'pasted-receipt.png',
     mimeType: file.type || (isImage ? 'image/png' : 'application/pdf'),
     bytes,
     rgba,
+    ocrText: pdfFallbackText,
   };
   await runAnalysis();
 }

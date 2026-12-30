@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import {
   analyzeReceipt,
   ccpToRip,
+  isPdfBytes,
   MemoryReplayStore,
   normalizeDigits,
   type ForensicReport,
@@ -11,6 +12,7 @@ import {
   type ReplayStore,
 } from '@wasslcheck/core';
 import { parseAlgeriePosteNotification, signWebhookPayload } from './crypto-and-signals.js';
+import { extractPdfTextWithPdfJs } from './pdfjs-fallback.js';
 import type {
   BankNotificationSignalRequest,
   CheckoutEngineConfig,
@@ -257,12 +259,21 @@ export class CheckoutEngine {
       throw new Error('Empty receipt payload');
     }
 
+    // Use Adobe-spec PDF.js text extraction alongside raw binary forensics so CIDFont / Identity-H / encrypted PDFs always extract cleanly
+    let fallbackText = req.ocrText;
+    if (isPdfBytes(bytes)) {
+      const pdfJsText = await extractPdfTextWithPdfJs(bytes);
+      if (pdfJsText) {
+        fallbackText = fallbackText ? `${pdfJsText}\n${fallbackText}` : pdfJsText;
+      }
+    }
+
     const report = await analyzeReceipt(
       {
         fileName: req.fileName || 'baridimob-receipt.pdf',
         mimeType: req.mimeType,
         bytes,
-        ocrText: req.ocrText,
+        ocrText: fallbackText,
       },
       {
         expectedReceiverRip: session.merchantRip,
@@ -343,7 +354,7 @@ export class CheckoutEngine {
         fileName: req.fileName || 'baridimob-receipt.pdf',
         mimeType: req.mimeType,
         bytes,
-        ocrText: req.ocrText,
+        ocrText: fallbackText,
       },
       {
         expectedReceiverRip: session.merchantRip,
