@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: wasslcheck-checkout
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: wasslcheck-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: WASSLCHECK_HOST
+        value: 0.0.0.0
+      - key: WASSLCHECK_PORT
+        value: "4242"
+      - key: WASSLCHECK_DEMO
+        value: "false"
+      - key: WASSLCHECK_MERCHANT_RIP
+        sync: false
+      - key: WASSLCHECK_MERCHANT_NAME
+        value: My Algerian Store
+      - key: WASSLCHECK_ADMIN_KEY
+        generateValue: true
+      - key: WASSLCHECK_WEBHOOK_SECRET
+        generateValue: true
+      - key: WASSLCHECK_SIGNAL_SECRET
+        generateValue: true
+      - key: WASSLCHECK_REQUIRE_BANK_SIGNAL
+        value: "true"
+      - key: WASSLCHECK_DB_PATH
+        value: /data/wasslcheck-checkout.sqlite

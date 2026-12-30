@@ -49,15 +49,15 @@ flowchart LR
 ### 1. 4-Layer Local Forensic Engine (`@wasslcheck/core` — Zero Runtime Dependencies)
 - **Raw Binary PDF Structural X-Ray:** Safe `FlateDecode` and `/ObjStm` decompression, `/ToUnicode` CMap + TrueType `cmap` decoding, editor signature detection (`iLovePDF`, `Canva`, `Smallpdf`, `Photoshop`, `Skia/PDF`, `Ghostscript`, etc.) across `/Info` and `XMP XML`, multiple `%%EOF` incremental revision checks, whiteout cover-up boxes, `FreeText` annotations, and subtle in-place number-edit detectors (column `Δx`, baseline `Δy`, font-size drift `Δsize`, duplicate font subsets).
 - **Algerian Banking Mathematics:** Verified **Bank of Algeria Modulo-97** validation for all 20-digit **RIP/RIB** numbers (`001` BNA through `036` BNP & `007` Algérie Poste), classic **CCP ↔ RIP** conversion, official **BaridiMob P2P progressive commission schedule** (`12 / 15 / 18 / 21 / 24 DZD`), and `200,000 DZD` ceiling verification.
-- **Screenshot Visual Forensics & ELA Heatmap:** Inspects `PNG tEXt/iTXt`, `JPEG EXIF/XMP`, and `Adobe Photoshop IRB (APP13/8BIM)` metadata, paired with a pure-TypeScript localized **Error Level Analysis (ELA) & Flat Cover-Patch Heatmap** rendered directly over the screenshot.
+- **Screenshot Visual Forensics, ELA Heatmap & On-Demand Local OCR:** Inspects `PNG tEXt/iTXt`, `JPEG EXIF/XMP`, and `Adobe Photoshop IRB (APP13/8BIM)` metadata, renders a pure-TypeScript localized **Error Level Analysis (ELA) & Flat Cover-Patch Heatmap**, and offers a 1-click **100% local browser WebAssembly OCR** button to extract RIPs & amounts directly from WhatsApp/Messenger screenshots without uploading any image.
 - **Zero-PII Replay Guard:** Combines salted `SHA-256` transaction fingerprints with compression-resilient **64-bit perceptual `dHash`** matching to catch reused genuine receipts without storing personal names, RIPs, or amounts.
 
 ### 2. Self-Hosted BaridiMob Auto-Checkout Ecosystem
-- **No-Code Hosted Payment Links (`/pay/:sessionId`) & Admin Dashboard (`/admin`):** Create a unique-amount payment link in seconds, share via WhatsApp/Instagram or link from YouCan/Shopify, and track orders in a key-protected merchant dashboard.
+- **No-Code Hosted Payment Links (`/pay/:sessionId`), Counter QR Codes (`/qr.svg`) & Admin Dashboard (`/admin`):** Create a unique-amount payment link + scannable QR code in seconds, share via WhatsApp/Instagram or link from YouCan/Shopify, and manage orders in a key-protected merchant dashboard.
 - **Deterministic Unique-Dinar Offsets:** Automatically allocates an active `+1..+99 DZD` offset so concurrent orders for the same product price match incoming transfers unambiguously.
 - **Universal Real BaridiMob PDF Support:** Combines zero-dependency raw binary inspection with automatic lazy `pdfjs-dist` fallback for encrypted (empty user password) or complex CIDFont BaridiMob PDFs.
 - **Dual-Tier Confirmation (Layer 1 + Layer 2):** Pairs instant PDF forensics with incoming Algérie Poste credit alerts (strictly ignoring outgoing debit notifications) — configurable in **3 minutes with MacroDroid on Android (no coding required)**, a Kotlin `NotificationListenerService`, or IMAP email forwarding.
-- **Production Security Defaults:** Constant-time key verification (`crypto.timingSafeEqual`), Stripe-style **HMAC-SHA256** signed webhooks (`X-WasslCheck-Signature: t=<unix>,v1=<hex>`), SSRF protection on webhook targets, and strict `returnUrl` scheme validation.
+- **Production Hardening:** Crash-safe **SQLite (WAL mode)** and atomic JSON persistence, **automatic exponential-backoff webhook retry queue** + 1-click manual replay, **sliding-window IP rate limiting**, hardened HTTP security headers, constant-time key verification (`crypto.timingSafeEqual`), Stripe-style **HMAC-SHA256** signed webhooks (`X-WasslCheck-Signature: t=<unix>,v1=<hex>`), SSRF guard, and strict `returnUrl` validation.
 
 ---
 
@@ -76,6 +76,8 @@ wasslcheck/
 ├── plugins/
 │   └── woocommerce-wasslcheck/ # Ready-to-install WordPress / WooCommerce payment gateway
 ├── examples/
+│   ├── telegram-bot/       # Zero-dep Telegram Store & 1-use VIP Channel Bot with in-chat PDF verification
+│   ├── n8n/                # Import-ready n8n no-code workflow with HMAC-SHA256 verification
 │   ├── laravel-php/        # Drop-in Laravel / PHP session creation + HMAC webhook handler
 │   ├── nextjs-node/        # Drop-in Next.js App Router / Node.js integration
 │   └── html-static/        # Zero-framework HTML widget integration page
@@ -83,7 +85,8 @@ wasslcheck/
 │   └── android-notification-listener.md # 3-min MacroDroid setup (no-code) + Kotlin & IMAP guides
 ├── scripts/
 │   └── package-woocommerce.mjs          # Zero-dep builder for dist/wasslcheck-woocommerce.zip
-├── Dockerfile & docker-compose.yml      # Single-command Docker self-hosting
+├── render.yaml · railway.json · fly.toml # One-click cloud deployment blueprints with persistent storage
+├── Dockerfile & docker-compose.yml      # Single-command Docker self-hosting (SQLite WAL)
 └── .env.example                         # Environment configuration template
 ```
 
@@ -107,20 +110,24 @@ npm run dev:web
 npm run dev:checkout
 ```
 
-### 2. Self-Host with Docker (Production)
+### 2. Self-Host in 60 Seconds (Docker / Render / Railway / Fly.io)
 
-```bash
-cp .env.example .env
-# Edit .env with your 20-digit RIP (or CCP) and strong random secrets (`openssl rand -hex 32`)
-docker compose up -d --build
+- **One-Click Cloud Blueprints:** Connect this repository directly to **Render** ([`render.yaml`](./render.yaml) — auto-generates secrets & attaches persistent `/data` disk), **Railway** ([`railway.json`](./railway.json)), or **Fly.io** (`fly launch` using [`fly.toml`](./fly.toml)) for instant HTTPS + SQLite WAL persistence.
+- **Docker Compose on any VPS:**
+  ```bash
+  cp .env.example .env
+  # Edit .env with your 20-digit RIP (or CCP) and strong random secrets (`openssl rand -hex 32`)
+  docker compose up -d --build
 
-# Verify health & open Admin Dashboard at https://pay.yourdomain.dz/admin
-curl http://127.0.0.1:4242/health
-```
+  # Verify health & open Admin Dashboard at https://pay.yourdomain.dz/admin
+  curl http://127.0.0.1:4242/health
+  ```
 
-### 3. Integrate with Your Website or Store
+### 3. Integrate with Your Website, Store, Telegram Bot, or n8n
 
-- **No-Code (WhatsApp, Instagram, YouCan, Shopify):** Open `https://pay.yourdomain.dz/admin` → generate a hosted payment link (`https://pay.yourdomain.dz/pay/wcs_...`) and share it directly or attach it to a button.
+- **No-Code (WhatsApp, Instagram, YouCan, Shopify, Physical Counter QR):** Open `https://pay.yourdomain.dz/admin` → generate a hosted payment link (`https://pay.yourdomain.dz/pay/wcs_...`) with a scannable **QR Code** and 1-click WhatsApp share link.
+- **Telegram Store & VIP Channel Bot:** Run [`examples/telegram-bot/bot.mjs`](./examples/telegram-bot/README.md) (zero dependencies) — customers send their BaridiMob PDF inside Telegram chat and automatically receive a single-use VIP channel invite link upon confirmation.
+- **n8n No-Code Automation:** Import [`examples/n8n/wasslcheck-baridimob-workflow.json`](./examples/n8n/wasslcheck-baridimob-workflow.json) to connect confirmed orders to Google Sheets, Telegram alerts, or email.
 - **WordPress / WooCommerce:** Run `npm run package:woo` to generate `dist/wasslcheck-woocommerce.zip`, upload it via **WP Admin → Plugins → Add New → Upload Plugin**, and configure your server URL + secrets.
 - **Any Website (Shadow-DOM JS Widget):**
   ```html
@@ -163,12 +170,14 @@ npm run cli -- fingerprint ./genuine-baridimob.pdf --issuer baridimob --name bar
 | :--- | :--- | :--- |
 | `GET /admin` | Browser key gate | Production Merchant Dashboard & Payment Link Generator |
 | `GET /pay/:sessionId` | Public | Mobile-first Hosted BaridiMob Payment Page |
+| `GET /api/v1/sessions/:id/qr.svg` | Public | Scannable SVG QR Code pointing to `/pay/:id` |
 | `GET /wasslcheck-checkout.js` | Public | Embeddable Shadow-DOM JavaScript Widget |
 | `POST /api/v1/sessions` | `X-WasslCheck-Admin-Key` | Create unique-amount checkout session (`paymentPath`, `returnUrl`) |
 | `GET /api/v1/sessions/:id` | Public (safe fields) | Poll live session status for customer UI |
-| `POST /api/v1/sessions/:id/receipt` | Public | Upload PDF/image receipt for automated forensic verification |
+| `POST /api/v1/sessions/:id/receipt` | Public (rate-limited) | Upload PDF/image receipt for automated forensic verification |
 | `POST /api/v1/signals/bank-notification` | `X-WasslCheck-Signal-Secret` | Ingest incoming Algérie Poste credit notification (Layer 2) |
 | `POST /api/v1/sessions/:id/approve` | `X-WasslCheck-Admin-Key` | Manual merchant confirmation override + signed webhook dispatch |
+| `POST /api/v1/webhooks/:id/retry` | `X-WasslCheck-Admin-Key` | Manually replay a failed webhook delivery |
 
 **Webhook Signature Format:** Every outgoing webhook includes `X-WasslCheck-Event` and `X-WasslCheck-Signature: t=<unix_seconds>,v1=<hmac_sha256_hex>` computed over `${timestamp}.${rawBody}` using `WASSLCHECK_WEBHOOK_SECRET`.
 

@@ -35,6 +35,16 @@ server.listen(port, host, () => {
   console.log(`  Admin Panel:   http://${host}:${port}/admin`);
   console.log(`  Hosted Pay:    http://${host}:${port}/pay/<sessionId>`);
   console.log(`  JS Widget:     http://${host}:${port}/wasslcheck-checkout.js`);
+  console.log(`  Storage:       ${engine.getStorageKind()}`);
   console.log(`  Merchant RIP:  ${engine.getMerchantPublicInfo().merchantRip}`);
   console.log(`  Demo Sandbox:  ${demoMode ? 'ENABLED (live storefront at /)' : 'DISABLED (production auth enforced)'}\n`);
 });
+
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => {
+    server.close(() => {
+      engine.close();
+      process.exit(0);
+    });
+  });
+}

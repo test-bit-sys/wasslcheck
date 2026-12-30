@@ -1,0 +1,76 @@
+{
+  "name": "WasslCheck BaridiMob Auto-Confirm Fulfillment",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wasslcheck-webhook",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-trigger",
+      "name": "WasslCheck Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.WASSLCHECK_WEBHOOK_SECRET || '';\nconst sigHeader = ($input.first().json.headers['x-wasslcheck-signature'] || '');\nconst rawBody = $input.first().binary?.data ? Buffer.from($input.first().binary.data.data, 'base64').toString('utf8') : JSON.stringify($input.first().json.body);\nconst parts = Object.fromEntries(sigHeader.split(',').map(kv => kv.trim().split('=')).filter(p => p.length === 2));\nconst expected = crypto.createHmac('sha256', secret).update(`${parts.t}.${rawBody}`).digest('hex');\nconst valid = Boolean(parts.v1 && parts.v1.length === expected.length && crypto.timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expected)));\nreturn [{ json: { signatureValid: valid, event: $input.first().json.body } }];"
+      },
+      "id": "verify-hmac",
+      "name": "Verify HMAC-SHA256",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.signatureValid }}",
+              "value2": true
+            }
+          ],
+          "string": [
+            {
+              "value1": "={{ $json.event.type }}",
+              "value2": "payment.confirmed"
+            }
+          ]
+        }
+      },
+      "id": "if-confirmed",
+      "name": "Is Confirmed & Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = $json.event.session;\nreturn [{ json: { orderId: s.orderId, amountDzd: s.payableAmountDzd, method: s.confirmationMethod, confirmedAt: s.confirmedAtIso, status: 'READY_FOR_FULFILLMENT' } }];"
+      },
+      "id": "prepare-fulfillment",
+      "name": "Prepare Order Fulfillment (Connect Sheets / Telegram / Email)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 220]
+    }
+  ],
+  "connections": {
+    "WasslCheck Webhook": {
+      "main": [[{ "node": "Verify HMAC-SHA256", "type": "main", "index": 0 }]]
+    },
+    "Verify HMAC-SHA256": {
+      "main": [[{ "node": "Is Confirmed & Valid?", "type": "main", "index": 0 }]]
+    },
+    "Is Confirmed & Valid?": {
+      "main": [[{ "node": "Prepare Order Fulfillment (Connect Sheets / Telegram / Email)", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

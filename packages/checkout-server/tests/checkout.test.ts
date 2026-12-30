@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ccpToRip } from '@wasslcheck/core';
 import {
@@ -363,13 +365,129 @@ describe('HTTP Server — Hosted Payment Links (/pay/:id), Admin Panel (/admin) 
       expect(sigJson.matched).toBe(true);
       expect(sigJson.session?.status).toBe('CONFIRMED');
 
-      // 7. Both widget paths work
+      // 7. Both widget paths work + security headers present
       const w1 = await fetch(`${base}/wasslcheck-checkout.js`);
       const w2 = await fetch(`${base}/widget/wasslcheck-checkout.js`);
       expect(w1.status).toBe(200);
       expect(w2.status).toBe(200);
+      expect(w1.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(w1.headers.get('x-frame-options')).toBe('DENY');
+
+      // 8. Scannable QR Code SVG endpoint works cleanly
+      const qrRes = await fetch(`${base}/api/v1/sessions/${session.id}/qr.svg`);
+      expect(qrRes.status).toBe(200);
+      expect(qrRes.headers.get('content-type')).toContain('image/svg+xml');
+      expect(await qrRes.text()).toContain('<svg');
     } finally {
       await new Promise<void>((res) => server.close(() => res()));
+      engine.close();
+    }
+  });
+
+  it('persists sessions durably across restarts in both SQLite WAL (.sqlite) and Atomic JSON (.json)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wasslcheck-storage-'));
+    try {
+      for (const fileName of ['checkout.sqlite', 'checkout.json']) {
+        const dbPath = join(dir, fileName);
+        const engine1 = new CheckoutEngine({
+          merchantRip: MERCHANT_RIP,
+          merchantName: 'Persist Test',
+          webhookSecret: 'whsec_1',
+          signalSecret: 'sigsec_1',
+          adminApiKey: 'admin_1',
+          storagePath: dbPath,
+        });
+        const created = engine1.createSession({ orderId: `ORD-${fileName}`, baseAmountDzd: 1800 });
+        engine1.close();
+
+        const engine2 = new CheckoutEngine({
+          merchantRip: MERCHANT_RIP,
+          merchantName: 'Persist Test',
+          webhookSecret: 'whsec_1',
+          signalSecret: 'sigsec_1',
+          adminApiKey: 'admin_1',
+          storagePath: dbPath,
+        });
+        const restored = engine2.getSession(created.id);
+        expect(restored).not.toBeNull();
+        expect(restored?.orderId).toBe(`ORD-${fileName}`);
+        expect(restored?.payableAmountDzd).toBe(created.payableAmountDzd);
+        engine2.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('automatically retries failed webhooks with exponential backoff and supports manual replay', async () => {
+    let callCount = 0;
+    const engine = new CheckoutEngine({
+      merchantRip: MERCHANT_RIP,
+      merchantName: 'Retry Test',
+      webhookSecret: 'whsec_retry',
+      signalSecret: 'sigsec_retry',
+      adminApiKey: 'admin_retry',
+      defaultWebhookUrl: 'https://merchant.example.dz/hook',
+      webhookRetryDelaysMs: [15, 25],
+      webhookDispatcher: async () => {
+        callCount += 1;
+        // Fail first 2 attempts with 503, succeed on 3rd!
+        return callCount < 3 ? { ok: false, status: 503 } : { ok: true, status: 200 };
+      },
+    });
+
+    const session = engine.createSession({ orderId: 'ORD-RETRY', baseAmountDzd: 2000 });
+    await engine.approveSessionManually(session.id);
+
+    // Wait briefly for the 15ms + 25ms exponential backoff retries to execute
+    await new Promise((r) => setTimeout(r, 140));
+    const logs = engine.getWebhookLogs();
+    expect(logs[0]?.delivered).toBe(true);
+    expect(logs[0]?.attempts).toBe(3);
+
+    // Manual replay also increments attempts cleanly
+    const replayed = await engine.retryWebhookDelivery(logs[0].id);
+    expect(replayed.attempts).toBe(4);
+    expect(replayed.delivered).toBe(true);
+    engine.close();
+  });
+
+  it('enforces sliding-window rate limiting on public receipt submissions (HTTP 429)', async () => {
+    const engine = new CheckoutEngine({
+      merchantRip: MERCHANT_RIP,
+      merchantName: 'Rate Test',
+      webhookSecret: 'whsec_rate',
+      signalSecret: 'sigsec_rate',
+      adminApiKey: 'admin_rate',
+    });
+    const session = engine.createSession({ orderId: 'ORD-RATE', baseAmountDzd: 1000 });
+    const server = createCheckoutHttpServer({
+      engine,
+      enableDemoEndpoints: false,
+      receiptRateLimitPerMinute: 2,
+    });
+    await new Promise<void>((res) => server.listen(0, '127.0.0.1', () => res()));
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      const sendReq = () =>
+        fetch(`${base}/api/v1/sessions/${session.id}/receipt`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileName: 'empty.pdf', bytesBase64: '' }),
+        });
+
+      const r1 = await sendReq();
+      const r2 = await sendReq();
+      const r3 = await sendReq();
+      expect(r1.status).toBe(400); // Empty payload (allowed through limiter)
+      expect(r2.status).toBe(400); // Allowed (2/2)
+      expect(r3.status).toBe(429); // Rate limited!
+      expect(r3.headers.get('retry-after')).toBeTruthy();
+    } finally {
+      await new Promise<void>((res) => server.close(() => res()));
+      engine.close();
     }
   });
 });

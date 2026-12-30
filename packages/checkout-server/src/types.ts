@@ -102,8 +102,10 @@ export interface WebhookDeliveryLog {
   signatureHeader: string;
   payload: WebhookEventPayload;
   delivered: boolean;
+  attempts: number;
   httpStatus?: number;
   error?: string;
+  nextRetryAtIso?: string;
   sentAtIso: string;
 }
 
@@ -118,6 +120,8 @@ export interface CheckoutEngineConfig {
   defaultWebhookUrl?: string;
   allowLocalWebhookTargets?: boolean;
   storagePath?: string;
+  /** Retry backoff delays in ms for failed HTTP webhooks (default: [2000, 8000, 30000]). Set [] to disable auto-retries. */
+  webhookRetryDelaysMs?: number[];
   webhookDispatcher?: (
     url: string,
     body: string,

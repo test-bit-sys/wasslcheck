@@ -16,7 +16,11 @@
   },
   "dependencies": {
     "@wasslcheck/core": "0.1.0",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6"
+  }
 }

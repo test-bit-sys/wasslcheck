@@ -22,6 +22,7 @@ import {
   buildSandboxTestReceiptPdf,
   type SandboxCheckoutSession,
 } from './checkout-sandbox.js';
+import { runLocalScreenshotOcr } from './ocr-browser.js';
 import './styles.css';
 
 type TabId = 'inspector' | 'checkout' | 'banking' | 'ledger' | 'guide';
@@ -67,8 +68,10 @@ const state: {
   checkoutAutoLimitInput: string;
   checkoutCustomAmountInput: string;
   checkoutNotifyText: string;
-  checkoutSnippetTab: 'link' | 'widget' | 'php' | 'nextjs' | 'docker' | 'woocommerce';
+  checkoutSnippetTab: 'link' | 'widget' | 'php' | 'nextjs' | 'telegram' | 'n8n' | 'docker' | 'woocommerce';
   checkoutBusy: boolean;
+  ocrBusy: boolean;
+  ocrProgress: number;
 } = {
   locale: 'ar',
   theme: (loadSavedSetting('wasslcheck:theme', 'light') as 'light' | 'dark') === 'dark' ? 'dark' : 'light',
@@ -91,6 +94,8 @@ const state: {
   checkoutNotifyText: '',
   checkoutSnippetTab: 'link',
   checkoutBusy: false,
+  ocrBusy: false,
+  ocrProgress: 0,
 };
 
 function loadSavedSetting(key: string, fallback: string): string {
@@ -530,10 +535,25 @@ function renderDossierView(report: ForensicReport): string {
             <input type="checkbox" id="chk-ela-overlay" ${state.showElaOverlay ? 'checked' : ''} />
             <span>${esc(t.elaOverlayToggle)}</span>
           </label>
-          <label style="display:inline-flex; align-items:center; gap:8px;">
-            <span>${esc(t.elaOpacityLabel)}</span>
-            <input type="range" id="range-ela-opacity" min="0.15" max="0.95" step="0.05" value="${state.elaOpacity}" />
-          </label>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <label style="display:inline-flex; align-items:center; gap:8px;">
+              <span>${esc(t.elaOpacityLabel)}</span>
+              <input type="range" id="range-ela-opacity" min="0.15" max="0.95" step="0.05" value="${state.elaOpacity}" />
+            </label>
+            <button type="button" class="btn btn-xs" id="btn-run-local-ocr" ${state.ocrBusy ? 'disabled' : ''}>
+              ${ICONS.fileSearch}<span>${
+                state.ocrBusy
+                  ? state.locale === 'ar'
+                    ? `جارٍ القراءة (${state.ocrProgress}%)...`
+                    : `Reading OCR (${state.ocrProgress}%)...`
+                  : state.locale === 'ar'
+                    ? 'قراءة النص تلقائياً (OCR محلي)'
+                    : state.locale === 'fr'
+                      ? 'Extraire le texte (OCR local)'
+                      : 'Auto-Read Text (Local OCR)'
+              }</span>
+            </button>
+          </div>
         </div>
         <div class="ela-stage">
           <canvas id="ela-canvas"></canvas>
@@ -927,8 +947,23 @@ npm run cli -- fingerprint ./genuine-baridimob.pdf --issuer baridimob</pre>
 }
 
 function getIntegrationSnippet(
-  tab: 'link' | 'widget' | 'php' | 'nextjs' | 'docker' | 'woocommerce'
+  tab: 'link' | 'widget' | 'php' | 'nextjs' | 'telegram' | 'n8n' | 'docker' | 'woocommerce'
 ): string {
+  if (tab === 'telegram') {
+    return `# Zero-Dependency Telegram Store & VIP Channel Bot (examples/telegram-bot/bot.mjs)
+export TELEGRAM_BOT_TOKEN="123456:ABC..."
+export WASSLCHECK_SERVER_URL="https://pay.yourdomain.dz"
+export WASSLCHECK_ADMIN_KEY="<from .env>"
+export WASSLCHECK_WEBHOOK_SECRET="<from .env>"
+export TELEGRAM_VIP_CHANNEL_ID="-1001234567890" # Auto-generates 1-use VIP invite link!
+node examples/telegram-bot/bot.mjs`;
+  }
+  if (tab === 'n8n') {
+    return `# Ready-to-Import n8n No-Code Automation Workflow
+1. In n8n: Workflows -> Import from File -> examples/n8n/wasslcheck-baridimob-workflow.json
+2. Add WASSLCHECK_WEBHOOK_SECRET in your n8n environment variables
+3. Verifies HMAC-SHA256 automatically and routes confirmed orders to Google Sheets / Telegram / Email!`;
+  }
   if (tab === 'link') {
     return `# Zero-Code Hosted Payment Links (WhatsApp / Instagram / YouCan / Shopify)
 1. Open your self-hosted Merchant Admin Panel: https://pay.yourdomain.dz/admin
@@ -1475,6 +1510,12 @@ function renderCheckoutTab(): string {
               state.checkoutSnippetTab === 'nextjs' ? 'active' : ''
             }" data-snippet-tab="nextjs">Next.js</button>
             <button type="button" class="snippet-tab ${
+              state.checkoutSnippetTab === 'telegram' ? 'active' : ''
+            }" data-snippet-tab="telegram">Telegram Bot</button>
+            <button type="button" class="snippet-tab ${
+              state.checkoutSnippetTab === 'n8n' ? 'active' : ''
+            }" data-snippet-tab="n8n">n8n</button>
+            <button type="button" class="snippet-tab ${
               state.checkoutSnippetTab === 'docker' ? 'active' : ''
             }" data-snippet-tab="docker">Docker</button>
             <button type="button" class="snippet-tab ${
@@ -1716,6 +1757,54 @@ function bindEvents(): void {
     rangeEla.oninput = () => {
       state.elaOpacity = Number(rangeEla.value);
       drawElaCanvas();
+    };
+  }
+  const runOcrBtn = document.getElementById('btn-run-local-ocr');
+  if (runOcrBtn && state.loadedFile) {
+    runOcrBtn.onclick = async () => {
+      if (!state.loadedFile || state.ocrBusy) return;
+      state.ocrBusy = true;
+      state.ocrProgress = 0;
+      render();
+      try {
+        const text = await runLocalScreenshotOcr(
+          state.loadedFile.bytes,
+          state.loadedFile.mimeType,
+          (pct) => {
+            state.ocrProgress = pct;
+            const btn = document.getElementById('btn-run-local-ocr');
+            if (btn) {
+              btn.textContent =
+                state.locale === 'ar' ? `جارٍ القراءة (${pct}%)...` : `Reading OCR (${pct}%)...`;
+            }
+          }
+        );
+        if (text.length > 0) {
+          state.ocrText = text;
+          state.loadedFile.ocrText = text;
+          await runAnalysis();
+          showToast(
+            state.locale === 'ar'
+              ? 'تمت قراءة النص محلياً وتحديث التقرير المصرفي'
+              : 'Local OCR extracted text & updated banking checks'
+          );
+        } else {
+          showToast(
+            state.locale === 'ar'
+              ? 'لم يُعثر على نص واضح في هذه الصورة'
+              : 'No readable text detected in this screenshot'
+          );
+        }
+      } catch {
+        showToast(
+          state.locale === 'ar'
+            ? 'تعذّر تحميل محرك OCR (تحقق من الاتصال أو الصق النص يدوياً)'
+            : 'Could not load WASM OCR worker (check internet or paste OCR manually)'
+        );
+      } finally {
+        state.ocrBusy = false;
+        render();
+      }
     };
   }
 
@@ -1962,6 +2051,8 @@ function bindEvents(): void {
         | 'widget'
         | 'php'
         | 'nextjs'
+        | 'telegram'
+        | 'n8n'
         | 'docker'
         | 'woocommerce';
       state.checkoutSnippetTab = tab;

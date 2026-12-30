@@ -1,6 +1,4 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import {
   analyzeReceipt,
   ccpToRip,
@@ -13,6 +11,7 @@ import {
 } from '@wasslcheck/core';
 import { parseAlgeriePosteNotification, signWebhookPayload } from './crypto-and-signals.js';
 import { extractPdfTextWithPdfJs } from './pdfjs-fallback.js';
+import { createCheckoutStorage, type CheckoutStorage } from './storage.js';
 import type {
   BankNotificationSignalRequest,
   CheckoutEngineConfig,
@@ -23,12 +22,6 @@ import type {
   WebhookEventPayload,
   WebhookEventType,
 } from './types.js';
-
-interface PersistedState {
-  sessions: CheckoutSession[];
-  replayRecords: ReplayRecord[];
-  webhookLogs: WebhookDeliveryLog[];
-}
 
 class PersistedReplayAdapter implements ReplayStore {
   constructor(
@@ -61,13 +54,15 @@ export class CheckoutEngine {
   private readonly defaultRequireBankSignal: boolean;
   private readonly defaultWebhookUrl?: string;
   private readonly allowLocalWebhookTargets: boolean;
-  private readonly storagePath?: string;
+  private readonly storage: CheckoutStorage;
+  private readonly webhookRetryDelaysMs: number[];
   private readonly webhookDispatcher?: CheckoutEngineConfig['webhookDispatcher'];
 
   private readonly sessions = new Map<string, CheckoutSession>();
   private readonly memoryReplay = new MemoryReplayStore();
   private readonly replayStore: ReplayStore;
   private readonly webhookLogs: WebhookDeliveryLog[] = [];
+  private readonly retryTimers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(config: CheckoutEngineConfig) {
     const rawDigits = normalizeDigits(config.merchantRip);
@@ -85,11 +80,24 @@ export class CheckoutEngine {
     this.defaultRequireBankSignal = config.defaultRequireBankSignal ?? true;
     this.defaultWebhookUrl = config.defaultWebhookUrl;
     this.allowLocalWebhookTargets = config.allowLocalWebhookTargets ?? false;
-    this.storagePath = config.storagePath;
+    this.storage = createCheckoutStorage(config.storagePath);
+    this.webhookRetryDelaysMs = config.webhookRetryDelaysMs ?? [2000, 8000, 30000];
     this.webhookDispatcher = config.webhookDispatcher;
 
     this.replayStore = new PersistedReplayAdapter(this.memoryReplay, () => this.persist());
     this.loadPersistedState();
+  }
+
+  getStorageKind(): CheckoutStorage['kind'] {
+    return this.storage.kind;
+  }
+
+  close(): void {
+    for (const timer of this.retryTimers) {
+      clearTimeout(timer);
+    }
+    this.retryTimers.clear();
+    this.storage.close();
   }
 
   getMerchantPublicInfo(): { merchantName: string; merchantRip: string } {
@@ -115,33 +123,27 @@ export class CheckoutEngine {
   }
 
   private loadPersistedState(): void {
-    if (!this.storagePath || !existsSync(this.storagePath)) return;
-    try {
-      const parsed = JSON.parse(readFileSync(this.storagePath, 'utf-8')) as Partial<PersistedState>;
-      for (const s of parsed.sessions ?? []) {
-        if (!s.paymentPath) s.paymentPath = `/pay/${s.id}`;
-        this.sessions.set(s.id, s);
-      }
-      for (const r of parsed.replayRecords ?? []) {
-        this.memoryReplay.save(r);
-      }
-      for (const log of parsed.webhookLogs ?? []) {
-        this.webhookLogs.push(log);
-      }
-    } catch {
-      // Ignore corrupt storage file and start fresh
+    const parsed = this.storage.load();
+    if (!parsed) return;
+    for (const s of parsed.sessions ?? []) {
+      if (!s.paymentPath) s.paymentPath = `/pay/${s.id}`;
+      this.sessions.set(s.id, s);
+    }
+    for (const r of parsed.replayRecords ?? []) {
+      this.memoryReplay.save(r);
+    }
+    for (const log of parsed.webhookLogs ?? []) {
+      if (typeof log.attempts !== 'number') log.attempts = 1;
+      this.webhookLogs.push(log);
     }
   }
 
   private persist(): void {
-    if (!this.storagePath) return;
-    mkdirSync(dirname(this.storagePath), { recursive: true });
-    const snapshot: PersistedState = {
+    this.storage.save({
       sessions: Array.from(this.sessions.values()),
       replayRecords: this.memoryReplay.getAll(),
       webhookLogs: this.webhookLogs.slice(0, 200),
-    };
-    writeFileSync(this.storagePath, JSON.stringify(snapshot, null, 2), 'utf-8');
+    });
   }
 
   private expireStaleSessions(now = new Date()): void {
@@ -553,6 +555,101 @@ export class CheckoutEngine {
     }
   }
 
+  private async deliverOnce(logEntry: WebhookDeliveryLog, now: Date): Promise<void> {
+    const rawBody = JSON.stringify(logEntry.payload);
+    logEntry.signatureHeader = signWebhookPayload(
+      rawBody,
+      this.webhookSecret,
+      Math.floor(now.getTime() / 1000)
+    );
+    logEntry.attempts += 1;
+    logEntry.sentAtIso = now.toISOString();
+    logEntry.nextRetryAtIso = undefined;
+
+    if (logEntry.targetUrl.startsWith('local://')) {
+      logEntry.delivered = true;
+      logEntry.httpStatus = 200;
+      logEntry.error = undefined;
+      return;
+    }
+
+    if (!this.isSafeWebhookTarget(logEntry.targetUrl)) {
+      logEntry.delivered = false;
+      logEntry.error = 'Blocked unsafe/non-HTTPS webhook URL (set allowLocalWebhookTargets in dev)';
+      return;
+    }
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-WasslCheck-Event': logEntry.eventType,
+      'X-WasslCheck-Delivery': logEntry.id,
+      'X-WasslCheck-Attempt': String(logEntry.attempts),
+      'X-WasslCheck-Signature': logEntry.signatureHeader,
+    };
+
+    try {
+      if (this.webhookDispatcher) {
+        const res = await this.webhookDispatcher(logEntry.targetUrl, rawBody, headers);
+        logEntry.delivered = res.ok;
+        logEntry.httpStatus = res.status;
+        logEntry.error = res.ok ? undefined : `HTTP ${res.status}`;
+      } else {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        try {
+          const resp = await fetch(logEntry.targetUrl, {
+            method: 'POST',
+            headers,
+            body: rawBody,
+            signal: controller.signal,
+          });
+          logEntry.delivered = resp.ok;
+          logEntry.httpStatus = resp.status;
+          logEntry.error = resp.ok ? undefined : `HTTP ${resp.status}`;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    } catch (err) {
+      logEntry.delivered = false;
+      logEntry.error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  private scheduleRetryIfNeeded(logEntry: WebhookDeliveryLog): void {
+    if (logEntry.delivered || logEntry.targetUrl.startsWith('local://')) return;
+    if (!this.isSafeWebhookTarget(logEntry.targetUrl)) return;
+
+    const retryIndex = logEntry.attempts - 1;
+    if (retryIndex < 0 || retryIndex >= this.webhookRetryDelaysMs.length) return;
+
+    const delayMs = this.webhookRetryDelaysMs[retryIndex];
+    logEntry.nextRetryAtIso = new Date(Date.now() + delayMs).toISOString();
+    this.persist();
+
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(timer);
+      if (logEntry.delivered) return;
+      void this.deliverOnce(logEntry, new Date()).then(() => {
+        this.persist();
+        this.scheduleRetryIfNeeded(logEntry);
+      });
+    }, delayMs);
+    timer.unref?.();
+    this.retryTimers.add(timer);
+  }
+
+  /**
+   * Manually replay a logged webhook delivery (1-click retry from /admin dashboard).
+   */
+  async retryWebhookDelivery(deliveryId: string, now = new Date()): Promise<WebhookDeliveryLog> {
+    const entry = this.webhookLogs.find((w) => w.id === deliveryId);
+    if (!entry) throw new Error(`Webhook delivery "${deliveryId}" not found`);
+    await this.deliverOnce(entry, now);
+    this.persist();
+    return entry;
+  }
+
   private async dispatchWebhook(
     eventType: WebhookEventType,
     session: CheckoutSession,
@@ -566,60 +663,23 @@ export class CheckoutEngine {
       createdAtIso: now.toISOString(),
       session: structuredClone(session),
     };
-    const rawBody = JSON.stringify(payload);
-    const signatureHeader = signWebhookPayload(rawBody, this.webhookSecret, Math.floor(now.getTime() / 1000));
 
     const logEntry: WebhookDeliveryLog = {
       id: `dlv_${randomBytes(6).toString('hex')}`,
       eventId,
       eventType,
       targetUrl,
-      signatureHeader,
+      signatureHeader: '',
       payload,
       delivered: false,
+      attempts: 0,
       sentAtIso: now.toISOString(),
     };
 
-    if (targetUrl.startsWith('local://')) {
-      logEntry.delivered = true;
-      logEntry.httpStatus = 200;
-    } else if (!this.isSafeWebhookTarget(targetUrl)) {
-      logEntry.error = 'Blocked unsafe/non-HTTPS webhook URL (set allowLocalWebhookTargets in dev)';
-    } else {
-      const headers = {
-        'Content-Type': 'application/json',
-        'X-WasslCheck-Event': eventType,
-        'X-WasslCheck-Delivery': logEntry.id,
-        'X-WasslCheck-Signature': signatureHeader,
-      };
-      try {
-        if (this.webhookDispatcher) {
-          const res = await this.webhookDispatcher(targetUrl, rawBody, headers);
-          logEntry.delivered = res.ok;
-          logEntry.httpStatus = res.status;
-        } else {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 5000);
-          try {
-            const resp = await fetch(targetUrl, {
-              method: 'POST',
-              headers,
-              body: rawBody,
-              signal: controller.signal,
-            });
-            logEntry.delivered = resp.ok;
-            logEntry.httpStatus = resp.status;
-          } finally {
-            clearTimeout(timer);
-          }
-        }
-      } catch (err) {
-        logEntry.error = err instanceof Error ? err.message : String(err);
-      }
-    }
-
+    await this.deliverOnce(logEntry, now);
     this.webhookLogs.unshift(logEntry);
     if (this.webhookLogs.length > 200) this.webhookLogs.length = 200;
     this.persist();
+    this.scheduleRetryIfNeeded(logEntry);
   }
 }

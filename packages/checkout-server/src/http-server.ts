@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
+import QRCode from 'qrcode';
 import { ccpToRip } from '@wasslcheck/core';
 import type { CheckoutEngine } from './engine.js';
 import { renderAdminDashboardHtml, renderHostedPaymentPageHtml } from './hosted-pages.js';
@@ -12,21 +13,77 @@ import type {
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024; // 10 MB
 
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
 export interface HttpServerOptions {
   engine: CheckoutEngine;
   widgetBundlePath?: string;
   demoHtmlPath?: string;
   enableDemoEndpoints?: boolean;
   corsOrigin?: string;
+  /** Max receipt uploads per IP per minute (default: 20) */
+  receiptRateLimitPerMinute?: number;
+  /** Max admin/auth requests per IP per minute (default: 120) */
+  adminRateLimitPerMinute?: number;
 }
 
-function sendJson(res: ServerResponse, status: number, payload: unknown, corsOrigin: string): void {
+class SlidingWindowLimiter {
+  private readonly hits = new Map<string, number[]>();
+
+  check(key: string, maxRequests: number, windowMs = 60_000): { allowed: boolean; retryAfterSec: number } {
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const list = (this.hits.get(key) ?? []).filter((ts) => ts > cutoff);
+    if (list.length >= maxRequests) {
+      const oldest = list[0] ?? now;
+      this.hits.set(key, list);
+      return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((oldest + windowMs - now) / 1000)) };
+    }
+    list.push(now);
+    this.hits.set(key, list);
+    if (this.hits.size > 5000) {
+      for (const [k, v] of this.hits) {
+        if (v.length === 0 || v[v.length - 1] <= cutoff) this.hits.delete(k);
+      }
+    }
+    return { allowed: true, retryAfterSec: 0 };
+  }
+}
+
+function getClientIp(req: IncomingMessage): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim().length > 0) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket.remoteAddress ?? 'unknown';
+}
+
+function getPublicOrigin(req: IncomingMessage): string {
+  const proto =
+    typeof req.headers['x-forwarded-proto'] === 'string'
+      ? req.headers['x-forwarded-proto'].split(',')[0].trim()
+      : 'http';
+  const host =
+    (typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'].split(',')[0].trim() : '') ||
+    req.headers.host ||
+    '127.0.0.1:4242';
+  return `${proto}://${host}`;
+}
+
+function sendJson(res: ServerResponse, status: number, payload: unknown, corsOrigin: string, extraHeaders: Record<string, string> = {}): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': corsOrigin,
     'Access-Control-Allow-Headers': 'Content-Type, X-WasslCheck-Admin-Key, X-WasslCheck-Signal-Secret',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    ...extraHeaders,
   });
   res.end(body);
 }
@@ -99,14 +156,19 @@ function buildSandboxTestSpecimenPdf(params: {
 export function createCheckoutHttpServer(options: HttpServerOptions): Server {
   const { engine, widgetBundlePath, demoHtmlPath, enableDemoEndpoints = false } = options;
   const corsOrigin = options.corsOrigin ?? '*';
+  const receiptLimit = options.receiptRateLimitPerMinute ?? 20;
+  const adminLimit = options.adminRateLimitPerMinute ?? 120;
+  const limiter = new SlidingWindowLimiter();
 
   return createServer(async (req, res) => {
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const path = url.pathname;
+    const clientIp = getClientIp(req);
 
     if (method === 'OPTIONS') {
       res.writeHead(204, {
+        ...SECURITY_HEADERS,
         'Access-Control-Allow-Origin': corsOrigin,
         'Access-Control-Allow-Headers': 'Content-Type, X-WasslCheck-Admin-Key, X-WasslCheck-Signal-Secret',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -119,11 +181,11 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
       // Static Demo Storefront HTML (in demo mode) or redirect to /admin in production
       if (method === 'GET' && path === '/') {
         if (enableDemoEndpoints && demoHtmlPath && existsSync(demoHtmlPath)) {
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
           res.end(readFileSync(demoHtmlPath, 'utf-8'));
           return;
         }
-        res.writeHead(302, { Location: '/admin' });
+        res.writeHead(302, { ...SECURITY_HEADERS, Location: '/admin' });
         res.end();
         return;
       }
@@ -131,7 +193,7 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
       // Production-ready Merchant Admin Dashboard & Payment Link Generator
       if (method === 'GET' && (path === '/admin' || path === '/admin/')) {
         const info = engine.getMerchantPublicInfo();
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
         res.end(
           renderAdminDashboardHtml({
             merchantName: info.merchantName,
@@ -147,14 +209,14 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
       if (method === 'GET' && payMatch) {
         const session = engine.getSession(payMatch[1]);
         if (!session) {
-          res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
           res.end(
             '<!doctype html><html lang="ar" dir="rtl"><body style="font-family:system-ui;padding:48px;text-align:center;"><h2>رابط الدفع غير موجود أو منتهي الصلاحية</h2><p>تواصل مع التاجر للحصول على رابط دفع جديد.</p></body></html>'
           );
           return;
         }
         const { webhookUrl: _hidden, ...publicSession } = session;
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
         res.end(
           renderHostedPaymentPageHtml({
             session: publicSession,
@@ -173,6 +235,7 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
         existsSync(widgetBundlePath)
       ) {
         res.writeHead(200, {
+          ...SECURITY_HEADERS,
           'Content-Type': 'application/javascript; charset=utf-8',
           'Access-Control-Allow-Origin': corsOrigin,
         });
@@ -182,7 +245,17 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
 
       // Health
       if (method === 'GET' && path === '/health') {
-        sendJson(res, 200, { ok: true, service: 'wasslcheck-checkout-server', ...engine.getMerchantPublicInfo() }, corsOrigin);
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            service: 'wasslcheck-checkout-server',
+            storage: engine.getStorageKind(),
+            ...engine.getMerchantPublicInfo(),
+          },
+          corsOrigin
+        );
         return;
       }
 
@@ -191,11 +264,18 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
 
       // Admin authentication check for /admin login screen
       if (method === 'GET' && path === '/api/v1/auth-check') {
+        const rate = limiter.check(`admin:${clientIp}`, adminLimit);
+        if (!rate.allowed) {
+          sendJson(res, 429, { ok: false, error: 'Too many requests' }, corsOrigin, {
+            'Retry-After': String(rate.retryAfterSec),
+          });
+          return;
+        }
         if (!enableDemoEndpoints && !engine.isAdminAuthorized(adminKey)) {
           sendJson(res, 401, { ok: false, error: 'Unauthorized: invalid X-WasslCheck-Admin-Key' }, corsOrigin);
           return;
         }
-        sendJson(res, 200, { ok: true, ...engine.getMerchantPublicInfo() }, corsOrigin);
+        sendJson(res, 200, { ok: true, storage: engine.getStorageKind(), ...engine.getMerchantPublicInfo() }, corsOrigin);
         return;
       }
 
@@ -243,6 +323,43 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
         return;
       }
 
+      // POST /api/v1/webhooks/:deliveryId/retry (Manual 1-click webhook replay)
+      const webhookRetryMatch = path.match(/^\/api\/v1\/webhooks\/([A-Za-z0-9_-]+)\/retry$/);
+      if (method === 'POST' && webhookRetryMatch) {
+        if (!enableDemoEndpoints && !engine.isAdminAuthorized(adminKey)) {
+          sendJson(res, 401, { error: 'Unauthorized: invalid X-WasslCheck-Admin-Key' }, corsOrigin);
+          return;
+        }
+        const delivery = await engine.retryWebhookDelivery(webhookRetryMatch[1]);
+        sendJson(res, 200, { delivery }, corsOrigin);
+        return;
+      }
+
+      // GET /api/v1/sessions/:id/qr.svg (Scannable QR Code for counter/mobile handoff)
+      const qrMatch = path.match(/^\/api\/v1\/sessions\/([A-Za-z0-9_-]+)\/qr\.svg$/);
+      if (method === 'GET' && qrMatch) {
+        const session = engine.getSession(qrMatch[1]);
+        if (!session) {
+          sendJson(res, 404, { error: 'Session not found' }, corsOrigin);
+          return;
+        }
+        const payUrl = `${getPublicOrigin(req)}${session.paymentPath}`;
+        const svg = await QRCode.toString(payUrl, {
+          type: 'svg',
+          margin: 1,
+          width: 196,
+          color: { dark: '#0B5D47', light: '#FFFFFF' },
+        });
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+          'Access-Control-Allow-Origin': corsOrigin,
+        });
+        res.end(svg);
+        return;
+      }
+
       // Match /api/v1/sessions/:id and sub-actions
       const sessionMatch = path.match(/^\/api\/v1\/sessions\/([A-Za-z0-9_-]+)(?:\/([a-z-]+))?$/);
       if (sessionMatch) {
@@ -261,6 +378,17 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
         }
 
         if (method === 'POST' && action === 'receipt') {
+          const rate = limiter.check(`receipt:${clientIp}`, receiptLimit);
+          if (!rate.allowed) {
+            sendJson(
+              res,
+              429,
+              { error: 'Too many receipt submissions. Please wait a moment and try again.' },
+              corsOrigin,
+              { 'Retry-After': String(rate.retryAfterSec) }
+            );
+            return;
+          }
           const body = await readJsonBody<SubmitReceiptRequest>(req);
           const result = await engine.submitReceipt(sessionId, body);
           const { webhookUrl: _hidden, ...publicSession } = result.session;

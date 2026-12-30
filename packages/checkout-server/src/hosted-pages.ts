@@ -621,6 +621,22 @@ export function renderAdminDashboardHtml(params: {
           'const { session } = await res.json();\\n' +
           'const hostedPayUrl = "' + origin + '" + session.paymentPath;';
       }
+      if (kind === 'telegram') {
+        return '# بوت Telegram جاهز للبيع وتأكيد الوصولات داخل المحادثة (بدون تبعيات)\\n' +
+          '# الكود الكامل في: examples/telegram-bot/bot.mjs\\n' +
+          'export TELEGRAM_BOT_TOKEN="123456:ABC..."\\n' +
+          'export WASSLCHECK_SERVER_URL="' + origin + '"\\n' +
+          'export WASSLCHECK_ADMIN_KEY="<قيمة WASSLCHECK_ADMIN_KEY>"\\n' +
+          'export WASSLCHECK_WEBHOOK_SECRET="<قيمة WASSLCHECK_WEBHOOK_SECRET>"\\n' +
+          'export TELEGRAM_VIP_CHANNEL_ID="-1001234567890" # يولّد رابط دعوة VIP لعضو واحد تلقائياً!\\n' +
+          'node examples/telegram-bot/bot.mjs';
+      }
+      if (kind === 'n8n') {
+        return '# أتمتة n8n بدون كود (Google Sheets / Telegram / Email)\\n' +
+          '1. في n8n اضغط Import from File واختر: examples/n8n/wasslcheck-baridimob-workflow.json\\n' +
+          '2. أضف WASSLCHECK_WEBHOOK_SECRET في متغيرات بيئة n8n.\\n' +
+          '3. انسخ Webhook URL من n8n وضعه كـ webhookUrl عند إنشاء الجلسات — يتحقق تلقائياً من توقيع HMAC-SHA256!';
+      }
       if (kind === 'macrodroid') {
         return '# ربط إشعارات BaridiMob من هاتفك الأندرويد بدون برمجة (MacroDroid — 3 دقائق)\\n' +
           '1. ثبّت تطبيق MacroDroid على هاتفك الذي يستقبل إشعارات BaridiMob.\\n' +
@@ -690,13 +706,22 @@ export function renderAdminDashboardHtml(params: {
               : '<div style="display:flex; flex-direction:column; gap:10px;">' +
                 webhookLogs.map(w =>
                   '<div class="session-card">' +
-                    '<div class="row-between"><strong class="mono">' + esc(w.eventType) + '</strong><span class="pill ' + (w.delivered ? 'pill-ok' : 'pill-bad') + '">' + (w.delivered ? 'HTTP ' + (w.httpStatus || 200) : esc(w.error || 'FAILED')) + '</span></div>' +
+                    '<div class="row-between"><strong class="mono">' + esc(w.eventType) + '</strong><div style="display:flex;align-items:center;gap:6px;"><span class="mono" style="font-size:0.72rem;color:var(--muted);">Attempts: ' + (w.attempts || 1) + '</span><span class="pill ' + (w.delivered ? 'pill-ok' : 'pill-bad') + '">' + (w.delivered ? 'HTTP ' + (w.httpStatus || 200) : esc(w.error || 'FAILED')) + '</span></div></div>' +
                     '<div class="mono" style="font-size:0.74rem; color:var(--muted);">Target: ' + esc(w.targetUrl) + '</div>' +
                     '<div class="mono" style="font-size:0.72rem; color:var(--brand); word-break:break-all;">X-WasslCheck-Signature: ' + esc(w.signatureHeader) + '</div>' +
+                    (!w.delivered ? '<div class="actions"><button type="button" class="btn btn-primary btn-xs" data-retry-wh="' + esc(w.id) + '">إعادة الإرسال الآن</button></div>' : '') +
                   '</div>'
                 ).join('') + '</div>') +
           '</div>';
         document.getElementById('btn-refresh').onclick = loadDashboardData;
+        document.querySelectorAll('[data-retry-wh]').forEach(b => {
+          b.onclick = async () => {
+            const id = b.getAttribute('data-retry-wh');
+            await fetch('/api/v1/webhooks/' + encodeURIComponent(id) + '/retry', { method: 'POST', headers: authHeaders() });
+            showToast('تمت إعادة محاولة إرسال الـ Webhook');
+            await loadDashboardData();
+          };
+        });
         return;
       }
 
@@ -706,6 +731,8 @@ export function renderAdminDashboardHtml(params: {
           ['widget', 'ودجت HTML / JS'],
           ['php', 'Laravel / PHP'],
           ['node', 'Next.js / Node'],
+          ['telegram', 'بوت Telegram'],
+          ['n8n', 'n8n أتمتة'],
           ['woo', 'WooCommerce'],
           ['macrodroid', 'MacroDroid أندرويد']
         ];
@@ -765,12 +792,17 @@ export function renderAdminDashboardHtml(params: {
             '</form>' +
             (lastCreatedSession
               ? '<div class="link-result">' +
-                  '<strong style="font-size:0.84rem; color:var(--brand);">تم توليد رابط الدفع الجاهز (' + Number(lastCreatedSession.payableAmountDzd).toFixed(2) + ' DZD)</strong>' +
-                  '<input type="text" readonly class="mono" value="' + esc(lastLink) + '" style="background:#fff; font-size:0.78rem;" />' +
-                  '<div style="display:flex; flex-wrap:wrap; gap:7px;">' +
-                    '<button type="button" class="btn btn-primary btn-xs" id="btn-copy-last-link">نسخ الرابط</button>' +
-                    '<a class="btn btn-xs" href="' + esc(lastCreatedSession.paymentPath) + '" target="_blank">فتح صفحة الدفع</a>' +
-                    '<a class="btn btn-xs" href="https://wa.me/?text=' + waText + '" target="_blank" rel="noopener">إرسال عبر واتساب</a>' +
+                  '<div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">' +
+                    '<div style="min-width:0; flex:1;">' +
+                      '<strong style="font-size:0.84rem; color:var(--brand); display:block; margin-bottom:6px;">تم توليد رابط الدفع الجاهز (' + Number(lastCreatedSession.payableAmountDzd).toFixed(2) + ' DZD)</strong>' +
+                      '<input type="text" readonly class="mono" value="' + esc(lastLink) + '" style="background:#fff; font-size:0.76rem; margin-bottom:8px;" />' +
+                      '<div style="display:flex; flex-wrap:wrap; gap:7px;">' +
+                        '<button type="button" class="btn btn-primary btn-xs" id="btn-copy-last-link">نسخ الرابط</button>' +
+                        '<a class="btn btn-xs" href="' + esc(lastCreatedSession.paymentPath) + '" target="_blank">فتح الصفحة</a>' +
+                        '<a class="btn btn-xs" href="https://wa.me/?text=' + waText + '" target="_blank" rel="noopener">واتساب</a>' +
+                      '</div>' +
+                    '</div>' +
+                    '<img src="/api/v1/sessions/' + esc(lastCreatedSession.id) + '/qr.svg" alt="QR" width="96" height="96" style="border-radius:8px; border:1px solid var(--ok-border); background:#fff; flex-shrink:0;" />' +
                   '</div>' +
                 '</div>'
               : '') +

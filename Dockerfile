@@ -16,7 +16,7 @@ ENV NODE_ENV=production
 ENV WASSLCHECK_HOST=0.0.0.0
 ENV WASSLCHECK_PORT=4242
 ENV WASSLCHECK_DEMO=false
-ENV WASSLCHECK_DB_PATH=/data/wasslcheck-checkout.json
+ENV WASSLCHECK_DB_PATH=/data/wasslcheck-checkout.sqlite
 
 COPY --from=builder /app/package.json /app/package-lock.json ./
 COPY --from=builder /app/node_modules ./node_modules
