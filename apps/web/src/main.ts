@@ -17,10 +17,23 @@ import {
 } from '@wasslcheck/core';
 import { ICONS } from './icons.js';
 import { UI_STRINGS } from './i18n.js';
-import { extractBrowserPdfText } from './pdfjs-browser.js';
+import {
+  BrowserCheckoutSandbox,
+  buildSandboxTestReceiptPdf,
+  type SandboxCheckoutSession,
+} from './checkout-sandbox.js';
 import './styles.css';
 
-type TabId = 'inspector' | 'banking' | 'ledger' | 'guide';
+type TabId = 'inspector' | 'checkout' | 'banking' | 'ledger' | 'guide';
+
+let pdfjsModulePromise: Promise<typeof import('./pdfjs-browser.js')> | null = null;
+async function lazyExtractPdfText(bytes: Uint8Array): Promise<string | null> {
+  if (!pdfjsModulePromise) {
+    pdfjsModulePromise = import('./pdfjs-browser.js');
+  }
+  const mod = await pdfjsModulePromise;
+  return mod.extractBrowserPdfText(bytes);
+}
 
 interface LoadedFileState {
   fileName: string;
@@ -31,6 +44,8 @@ interface LoadedFileState {
 }
 
 const replayStore = new LocalStorageReplayStore('wasslcheck:replay-ledger:v1');
+const savedMerchantRip = loadSavedSetting('wasslcheck:merchant-rip', '00799999000000020091');
+const checkoutSandbox = new BrowserCheckoutSandbox(savedMerchantRip, 1000);
 
 const state: {
   locale: Locale;
@@ -47,11 +62,18 @@ const state: {
   bankingInput: string;
   feeAmountInput: string;
   toastMessage: string | null;
+  activeCheckoutSessionId: string | null;
+  checkoutMerchantRipInput: string;
+  checkoutAutoLimitInput: string;
+  checkoutCustomAmountInput: string;
+  checkoutNotifyText: string;
+  checkoutSnippetTab: 'widget' | 'docker' | 'woocommerce';
+  checkoutBusy: boolean;
 } = {
   locale: 'ar',
   theme: (loadSavedSetting('wasslcheck:theme', 'light') as 'light' | 'dark') === 'dark' ? 'dark' : 'light',
   tab: 'inspector',
-  expectedRip: loadSavedSetting('wasslcheck:merchant-rip', '00799999000000020091'),
+  expectedRip: savedMerchantRip,
   expectedAmount: loadSavedSetting('wasslcheck:expected-amount', ''),
   recordReplay: false,
   ocrText: '',
@@ -62,6 +84,13 @@ const state: {
   bankingInput: '00799999000000020091',
   feeAmountInput: '15000',
   toastMessage: null,
+  activeCheckoutSessionId: null,
+  checkoutMerchantRipInput: savedMerchantRip,
+  checkoutAutoLimitInput: '1000',
+  checkoutCustomAmountInput: '4500',
+  checkoutNotifyText: '',
+  checkoutSnippetTab: 'widget',
+  checkoutBusy: false,
 };
 
 function loadSavedSetting(key: string, fallback: string): string {
@@ -155,15 +184,27 @@ async function handleFileSelect(file: File): Promise<void> {
     file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name);
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
   const rgba = isImage ? await decodeImageFileToRgba(file) : undefined;
-  const pdfFallbackText = isPdf ? (await extractBrowserPdfText(bytes)) ?? undefined : undefined;
   state.loadedFile = {
     fileName: file.name || 'pasted-receipt.png',
     mimeType: file.type || (isImage ? 'image/png' : 'application/pdf'),
     bytes,
     rgba,
-    ocrText: pdfFallbackText,
+    ocrText: undefined,
   };
   await runAnalysis();
+
+  // Only lazy-load PDF.js chunk when raw parser missed amount or receiver RIP (e.g. encrypted/CIDFont BaridiMob PDFs)
+  if (
+    isPdf &&
+    state.report &&
+    (state.report.extractedFields.amountDzd === null || !state.report.extractedFields.receiverRip)
+  ) {
+    const pdfFallbackText = await lazyExtractPdfText(bytes);
+    if (pdfFallbackText && state.loadedFile) {
+      state.loadedFile.ocrText = pdfFallbackText;
+      await runAnalysis();
+    }
+  }
 }
 
 async function loadSyntheticDemo(id: SyntheticFixtureId): Promise<void> {
@@ -457,7 +498,21 @@ function renderDossierView(report: ForensicReport): string {
             <small>ModDate (Δ ${pdf.dateDeltaSeconds ?? 0}s)</small>
             <strong>${esc(pdf.modDateIso?.slice(0, 19).replace('T', ' ') ?? '—')}</strong>
           </div>
+          <div class="xray-cell">
+            <small>Encryption / Streams</small>
+            <strong>${pdf.isEncrypted ? 'Encrypted (Empty PW)' : 'Unencrypted'}</strong>
+          </div>
         </div>
+        ${
+          (pdf.extractedText || state.loadedFile?.ocrText)
+            ? `
+          <details class="xray-text-details">
+            <summary>${esc(t.extractedTextToggle)}</summary>
+            <pre class="xray-text-pre">${esc(pdf.extractedText || state.loadedFile?.ocrText || '')}</pre>
+          </details>
+        `
+            : ''
+        }
       </div>
     `
     : '';
@@ -871,6 +926,518 @@ npm run cli -- fingerprint ./genuine-baridimob.pdf --issuer baridimob</pre>
   `;
 }
 
+function getIntegrationSnippet(tab: 'widget' | 'docker' | 'woocommerce'): string {
+  if (tab === 'docker') {
+    return `# 1. Clone WasslCheck & configure your RIP + secrets
+git clone https://github.com/test-bit-sys/wasslcheck.git
+cd wasslcheck
+cp .env.example .env
+
+# 2. Launch self-hosted BaridiMob Checkout Server on port 4242
+docker compose up -d --build
+
+# 3. Verify health endpoint
+curl http://127.0.0.1:4242/health`;
+  }
+  if (tab === 'woocommerce') {
+    return `# WordPress / WooCommerce Automatic BaridiMob Gateway
+1. Zip folder: plugins/woocommerce-wasslcheck/
+2. WP Admin -> Plugins -> Add New -> Upload Plugin -> Activate
+3. WooCommerce -> Settings -> Payments -> WasslCheck BaridiMob:
+   - Checkout Server URL: https://pay.yourdomain.dz
+   - Admin API Key:       (from your .env WASSLCHECK_ADMIN_API_KEY)
+   - Webhook Secret:      (from your .env WASSLCHECK_WEBHOOK_SECRET)
+4. Set WASSLCHECK_WEBHOOK_URL in .env to:
+   https://yourstore.dz/wp-json/wasslcheck/v1/webhook`;
+  }
+  return `<!-- 1. Include Shadow-DOM Widget from your self-hosted WasslCheck server -->
+<script src="https://pay.yourdomain.dz/widget/wasslcheck-checkout.js"></script>
+
+<button onclick="payWithBaridiMob()">Pay 2,500 DZD via BaridiMob</button>
+
+<script>
+async function payWithBaridiMob() {
+  // Created server-side via POST /api/v1/checkout/sessions
+  WasslCheckCheckout.open({
+    serverUrl: 'https://pay.yourdomain.dz',
+    sessionId: 'wcs_your_session_id',
+    locale: 'ar',
+    onConfirmed: (session) => {
+      window.location.href = '/order-success?order=' + session.orderId;
+    }
+  });
+}
+</script>`;
+}
+
+function sessionStatusLabel(status: SandboxCheckoutSession['status']): { text: string; pill: string } {
+  if (status === 'CONFIRMED') {
+    return {
+      text: state.locale === 'ar' ? 'مؤكّد (CONFIRMED)' : status,
+      pill: 'pill-ok',
+    };
+  }
+  if (status === 'RECEIPT_VERIFIED') {
+    return {
+      text: state.locale === 'ar' ? 'وصل سليم — بانتظار الإشعار' : 'RECEIPT VERIFIED',
+      pill: 'pill-warn',
+    };
+  }
+  if (status === 'REJECTED') {
+    return {
+      text: state.locale === 'ar' ? 'مرفوض جنائياً' : status,
+      pill: 'pill-bad',
+    };
+  }
+  return {
+    text: state.locale === 'ar' ? 'بانتظار الوصل' : status,
+    pill: 'pill-info',
+  };
+}
+
+function renderCheckoutModal(): string {
+  if (!state.activeCheckoutSessionId) return '';
+  const session = checkoutSandbox.sessions.find((s) => s.id === state.activeCheckoutSessionId);
+  if (!session) return '';
+
+  const t = UI_STRINGS[state.locale];
+  const st = sessionStatusLabel(session.status);
+  const report = session.forensicReport;
+
+  let resultBannerHtml = '';
+  if (session.status === 'CONFIRMED') {
+    const methodText =
+      session.confirmationMethod === 'dual_pdf_and_notification'
+        ? state.locale === 'ar'
+          ? `تأكيد مزدوج 100% (فحص جنائي للوصل + إشعار بريد الجزائر ${session.bankSignalRef ?? ''})`
+          : `100% Dual Confirmed (Forensic PDF + Algérie Poste Signal ${session.bankSignalRef ?? ''})`
+        : session.confirmationMethod === 'forensic_pdf_only'
+          ? state.locale === 'ar'
+            ? 'تأكيد فوري بعد اجتياز الفحص الجنائي الكامل للوصل (ضمن حد الفتح التلقائي).'
+            : 'Instantly confirmed via clean forensic PDF verification.'
+          : state.locale === 'ar'
+            ? 'تم الاعتماد يدوياً من لوحة التاجر وإرسال Webhook موقّع.'
+            : 'Approved manually by merchant and signed webhook fired.';
+
+    resultBannerHtml = `
+      <div class="modal-result-box ok">
+        <strong style="display:flex; align-items:center; gap:7px;">${ICONS.checkCircle}<span>${
+          state.locale === 'ar' ? 'تم تأكيد الدفع بنجاح وتفعيل الطلب!' : 'Payment Confirmed & Order Unlocked!'
+        }</span></strong>
+        <span>${esc(methodText)}</span>
+        ${
+          report
+            ? `<span class="mono" style="font-size:0.74rem;">Trust Score: ${report.trustScore}/100 • ${esc(
+                session.receiptFileName ?? ''
+              )}</span>`
+            : ''
+        }
+      </div>
+    `;
+  } else if (session.status === 'RECEIPT_VERIFIED') {
+    resultBannerHtml = `
+      <div class="modal-result-box warn">
+        <strong style="display:flex; align-items:center; gap:7px;">${ICONS.shieldCheck}<span>${
+          state.locale === 'ar'
+            ? `الوصل اجتاز الفحص الجنائي (${report?.trustScore ?? 100}/100) — بانتظار إشعار بريد الجزائر`
+            : `Receipt Passed Forensics (${report?.trustScore ?? 100}/100) — Awaiting Layer-2 Credit Alert`
+        }</span></strong>
+        <span>${
+          state.locale === 'ar'
+            ? 'حماية المبالغ فوق الحد التلقائي: لن يُفعّل الطلب حتى يلتقط جهاز التاجر إشعار وصول المبلغ الدقيق من بريد الجزائر.'
+            : 'High-value guard active: order unlocks as soon as the merchant phone forwards the matching Algérie Poste credit notification.'
+        }</span>
+        <div>
+          <button type="button" class="btn btn-primary btn-xs" id="btn-modal-sim-notify" data-session-id="${esc(
+            session.id
+          )}">${ICONS.bell}<span>${esc(t.checkoutSimNotifyBtn)} (+${session.expectedAmountDzd.toFixed(2)} DZD)</span></button>
+        </div>
+      </div>
+    `;
+  } else if (session.status === 'REJECTED') {
+    const topFindings = (report?.findings ?? [])
+      .filter((f) => f.penalty > 0)
+      .slice(0, 3)
+      .map((f) => `• ${esc(f.title[state.locale])} (-${f.penalty})`)
+      .join('<br/>');
+    resultBannerHtml = `
+      <div class="modal-result-box bad">
+        <strong style="display:flex; align-items:center; gap:7px;">${ICONS.alertCircle}<span>${
+          state.locale === 'ar'
+            ? `تم رفض الوصل تلقائياً (${report?.trustScore ?? 0}/100)`
+            : `Receipt Automatically Rejected (${report?.trustScore ?? 0}/100)`
+        }</span></strong>
+        ${topFindings ? `<div style="line-height:1.55;">${topFindings}</div>` : ''}
+        <span style="font-size:0.75rem;">${
+          state.locale === 'ar'
+            ? 'يرجى رفع وصل BaridiMob PDF الأصلي المطابق للمبلغ الدقيق ورقم RIP التاجر.'
+            : 'Please upload the original unmodified BaridiMob PDF matching the exact amount and merchant RIP.'
+        }</span>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="modal-backdrop" id="checkout-modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <div>
+            <h3>${esc(t.checkoutModalTitle)}</h3>
+            <div style="font-size:0.76rem; color:var(--text-secondary); margin-top:2px;">
+              ${esc(session.productTitle)} • <span class="mono">${esc(session.orderId)}</span>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="status-pill ${st.pill}">${esc(st.text)}</span>
+            <button type="button" class="icon-btn" id="btn-close-modal" aria-label="Close">${ICONS.close}</button>
+          </div>
+        </div>
+
+        <div class="transfer-card">
+          <div class="transfer-row">
+            <div>
+              <div style="font-size:0.74rem; color:var(--text-secondary);">${esc(t.checkoutModalAmountLabel)}</div>
+              <div class="transfer-amount mono">${session.expectedAmountDzd.toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+              })} DZD</div>
+              <div style="font-size:0.72rem; color:var(--text-muted);">${esc(t.checkoutModalOffsetHint)} (${session.baseAmountDzd} + ${session.uniqueOffsetDzd} DZD)</div>
+            </div>
+            <button type="button" class="btn btn-xs" data-copy-text="${session.expectedAmountDzd.toFixed(2)}">${ICONS.copy}</button>
+          </div>
+
+          <div style="border-top:1px solid var(--border-default); padding-top:10px;" class="transfer-row">
+            <div style="min-width:0;">
+              <div style="font-size:0.74rem; color:var(--text-secondary);">${esc(t.checkoutModalRipLabel)}</div>
+              <div class="transfer-rip mono">${esc(session.merchantRip)}</div>
+            </div>
+            <button type="button" class="btn btn-xs" data-copy-text="${esc(session.merchantRip)}">${ICONS.copy}</button>
+          </div>
+        </div>
+
+        ${resultBannerHtml}
+
+        ${
+          session.status !== 'CONFIRMED'
+            ? `
+          <div class="modal-dropzone" id="modal-dropzone" role="button" tabindex="0">
+            <div style="color:var(--brand-primary); margin-bottom:6px;">${ICONS.uploadReceipt}</div>
+            <div style="font-size:0.86rem; font-weight:600;">${esc(t.checkoutModalUploadTitle)}</div>
+            <div style="font-size:0.76rem; color:var(--text-secondary); margin-top:3px;">${esc(t.checkoutModalUploadSub)}</div>
+            <input type="file" id="modal-file-input" accept=".pdf,image/png,image/jpeg,image/webp" hidden />
+          </div>
+
+          <div>
+            <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:8px;">${esc(
+              t.checkoutModalQuickTests
+            )}</div>
+            <div class="sample-pills" style="justify-content:flex-start;">
+              <button type="button" class="sample-pill" data-sandbox-receipt="clean" ${
+                state.checkoutBusy ? 'disabled' : ''
+              }><span class="dot dot-ok"></span>${esc(t.checkoutTestClean)}</button>
+              <button type="button" class="sample-pill pill-danger" data-sandbox-receipt="forged" ${
+                state.checkoutBusy ? 'disabled' : ''
+              }><span class="dot dot-danger"></span>${esc(t.checkoutTestForged)}</button>
+              <button type="button" class="sample-pill pill-danger" data-sandbox-receipt="wrong-rip" ${
+                state.checkoutBusy ? 'disabled' : ''
+              }><span class="dot dot-danger"></span>${esc(t.checkoutTestWrongRip)}</button>
+              ${
+                checkoutSandbox.getLastCleanPdf()
+                  ? `<button type="button" class="sample-pill pill-danger" data-sandbox-receipt="replay" ${
+                      state.checkoutBusy ? 'disabled' : ''
+                    }><span class="dot dot-danger"></span>${esc(t.checkoutTestReplay)}</button>`
+                  : ''
+              }
+            </div>
+          </div>
+        `
+            : ''
+        }
+      </div>
+    </div>
+  `;
+}
+
+function renderCheckoutTab(): string {
+  const t = UI_STRINGS[state.locale];
+  const pendingCount = checkoutSandbox.sessions.filter(
+    (s) => s.status === 'PENDING' || s.status === 'RECEIPT_VERIFIED'
+  ).length;
+  const confirmedCount = checkoutSandbox.sessions.filter((s) => s.status === 'CONFIRMED').length;
+  const rejectedCount = checkoutSandbox.sessions.filter((s) => s.status === 'REJECTED').length;
+  const snippetCode = getIntegrationSnippet(state.checkoutSnippetTab);
+
+  return `
+    <div class="checkout-head-row">
+      <div class="page-head" style="margin-bottom:0; max-width:780px;">
+        <h1>${esc(t.checkoutTitle)}</h1>
+        <p>${esc(t.checkoutSubtitle)}</p>
+      </div>
+      <span class="privacy-badge">${ICONS.shieldCheck}<span>${esc(t.checkoutBadgeLive)}</span></span>
+    </div>
+
+    <div class="flow-strip">
+      <div class="flow-step-card">
+        <span>${esc(t.checkoutFlow1Title)}</span>
+        <p>${esc(t.checkoutFlow1Desc)}</p>
+      </div>
+      <div class="flow-step-card">
+        <span>${esc(t.checkoutFlow2Title)}</span>
+        <p>${esc(t.checkoutFlow2Desc)}</p>
+      </div>
+      <div class="flow-step-card">
+        <span>${esc(t.checkoutFlow3Title)}</span>
+        <p>${esc(t.checkoutFlow3Desc)}</p>
+      </div>
+    </div>
+
+    <div class="checkout-split">
+      <div class="checkout-col">
+        <div class="surface-card">
+          <div class="card-head">
+            <h3 style="display:flex; align-items:center; gap:7px;">${ICONS.store}<span>${esc(
+              t.checkoutStoreTitle
+            )}</span></h3>
+            <span class="mono" style="font-size:0.73rem; color:var(--brand-primary);">${esc(
+              checkoutSandbox.merchantRip
+            )}</span>
+          </div>
+
+          <div class="merchant-grid" style="margin-bottom:16px;">
+            <div class="field">
+              <label for="input-checkout-rip">${esc(t.checkoutMerchantRipLabel)}</label>
+              <input type="text" id="input-checkout-rip" class="mono" value="${esc(
+                state.checkoutMerchantRipInput
+              )}" placeholder="00799999000000020091 or 200" />
+            </div>
+            <div class="field">
+              <label for="input-checkout-limit">${esc(t.checkoutAutoLimitLabel)}</label>
+              <input type="number" id="input-checkout-limit" class="mono" value="${esc(
+                state.checkoutAutoLimitInput
+              )}" />
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            <div class="product-card">
+              <div class="product-card-top">
+                <h4>${esc(t.checkoutProd1Title)}</h4>
+                <span class="product-price">2,500 DZD</span>
+              </div>
+              <p>${esc(t.checkoutProd1Desc)}</p>
+              <div class="product-card-foot">
+                <span class="status-pill pill-warn">${esc(t.checkoutProd1Tag)}</span>
+                <button type="button" class="btn btn-primary" data-create-order="prod1">${ICONS.creditCard}<span>${esc(
+                  t.checkoutPayBtn
+                )}</span></button>
+              </div>
+            </div>
+
+            <div class="product-card">
+              <div class="product-card-top">
+                <h4>${esc(t.checkoutProd2Title)}</h4>
+                <span class="product-price">900 DZD</span>
+              </div>
+              <p>${esc(t.checkoutProd2Desc)}</p>
+              <div class="product-card-foot">
+                <span class="status-pill pill-ok">${esc(t.checkoutProd2Tag)}</span>
+                <button type="button" class="btn btn-primary" data-create-order="prod2">${ICONS.creditCard}<span>${esc(
+                  t.checkoutPayBtn
+                )}</span></button>
+              </div>
+            </div>
+
+            <div class="product-card">
+              <div class="field">
+                <label for="input-checkout-custom">${esc(t.checkoutCustomLabel)}</label>
+                <div class="custom-order-row">
+                  <input type="number" id="input-checkout-custom" class="mono" min="500" max="199900" value="${esc(
+                    state.checkoutCustomAmountInput
+                  )}" />
+                  <button type="button" class="btn" id="btn-create-custom-order">${esc(
+                    t.checkoutCustomBtn
+                  )}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="checkout-col">
+        <div class="surface-card">
+          <div class="card-head">
+            <h3 style="display:flex; align-items:center; gap:7px;">${ICONS.layers}<span>${esc(
+              t.checkoutDashboardTitle
+            )}</span></h3>
+            <span class="mono" style="font-size:0.74rem; color:var(--text-muted);">${
+              checkoutSandbox.sessions.length
+            } sessions</span>
+          </div>
+
+          <div class="kpi-strip">
+            <div class="kpi-cell">
+              <span>${esc(t.checkoutKpiPending)}</span>
+              <strong class="mono">${pendingCount}</strong>
+            </div>
+            <div class="kpi-cell">
+              <span>${esc(t.checkoutKpiConfirmed)}</span>
+              <strong class="mono" style="color:var(--brand-primary);">${confirmedCount}</strong>
+            </div>
+            <div class="kpi-cell">
+              <span>${esc(t.checkoutKpiRejected)}</span>
+              <strong class="mono" style="color:var(--status-danger);">${rejectedCount}</strong>
+            </div>
+          </div>
+
+          ${
+            checkoutSandbox.sessions.length === 0
+              ? `<div style="padding:26px 12px; text-align:center; color:var(--text-muted); font-size:0.84rem; border:1px dashed var(--border-default); border-radius:var(--radius-sm);">${esc(
+                  t.checkoutEmptySessions
+                )}</div>`
+              : `
+            <div class="session-list">
+              ${checkoutSandbox.sessions
+                .map((s) => {
+                  const st = sessionStatusLabel(s.status);
+                  return `
+                  <div class="session-item">
+                    <div class="session-item-top">
+                      <div>
+                        <strong class="mono" style="font-size:0.84rem;">${esc(s.orderId)}</strong>
+                        <span style="font-size:0.8rem; color:var(--text-secondary); margin-inline-start:6px;">${esc(
+                          s.productTitle
+                        )}</span>
+                      </div>
+                      <span class="status-pill ${st.pill}">${esc(st.text)}</span>
+                    </div>
+                    <div class="session-item-meta">
+                      <span class="mono" style="font-weight:700; color:var(--text-primary);">${s.expectedAmountDzd.toFixed(
+                        2
+                      )} DZD</span>
+                      <span class="mono">(+${s.uniqueOffsetDzd} DZD)</span>
+                      ${
+                        s.forensicReport
+                          ? `<span class="mono">Trust: <strong>${s.forensicReport.trustScore}/100</strong></span>`
+                          : ''
+                      }
+                      ${
+                        s.bankSignalRef
+                          ? `<span class="mono" style="color:var(--brand-primary);">Ref: ${esc(s.bankSignalRef)}</span>`
+                          : ''
+                      }
+                    </div>
+                    <div class="session-item-actions">
+                      <button type="button" class="btn btn-xs" data-open-session="${esc(s.id)}">${esc(
+                        t.checkoutOpenModalBtn
+                      )}</button>
+                      ${
+                        s.status !== 'CONFIRMED'
+                          ? `<button type="button" class="btn btn-primary btn-xs" data-sim-notify-session="${esc(
+                              s.id
+                            )}">${ICONS.bell}<span>${esc(t.checkoutSimNotifyBtn)}</span></button>
+                             <button type="button" class="btn btn-xs" data-approve-session="${esc(s.id)}">${esc(
+                               t.checkoutManualApproveBtn
+                             )}</button>`
+                          : ''
+                      }
+                    </div>
+                  </div>
+                `;
+                })
+                .join('')}
+            </div>
+          `
+          }
+        </div>
+
+        <div class="surface-card">
+          <div class="card-head">
+            <h3 style="display:flex; align-items:center; gap:7px;">${ICONS.bell}<span>${esc(
+              t.checkoutNotifyBoxTitle
+            )}</span></h3>
+          </div>
+          <div class="field" style="margin-bottom:10px;">
+            <input type="text" id="input-notify-text" value="${esc(
+              state.checkoutNotifyText
+            )}" placeholder="${esc(t.checkoutNotifyPlaceholder)}" />
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-primary btn-xs" id="btn-send-custom-notify">${ICONS.bell}<span>${esc(
+              t.checkoutNotifySendBtn
+            )}</span></button>
+            <button type="button" class="btn btn-danger-ghost btn-xs" id="btn-test-debit-notify">${esc(
+              t.checkoutNotifyDebitBtn
+            )}</button>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <div class="card-head">
+            <h3 style="display:flex; align-items:center; gap:7px;">${ICONS.webhook}<span>${esc(
+              t.checkoutWebhookTitle
+            )}</span></h3>
+            <span class="mono" style="font-size:0.72rem; color:var(--brand-primary);">SHA-256 HMAC</span>
+          </div>
+          ${
+            checkoutSandbox.webhooks.length === 0
+              ? `<div style="padding:18px 10px; text-align:center; color:var(--text-muted); font-size:0.8rem;">${esc(
+                  t.checkoutWebhookEmpty
+                )}</div>`
+              : `
+            <div class="webhook-list">
+              ${checkoutSandbox.webhooks
+                .map(
+                  (w, idx) => `
+                <details class="webhook-entry" ${idx === 0 ? 'open' : ''}>
+                  <summary>
+                    <span>${esc(w.event)}</span>
+                    <span class="status-pill pill-ok" style="padding:2px 8px; font-size:0.68rem;">HMAC VERIFIED</span>
+                  </summary>
+                  <div class="webhook-sig">X-WasslCheck-Signature: ${esc(w.signatureHeader)}</div>
+                  <pre class="xray-text-pre" style="max-height:150px;">${esc(w.payloadJson)}</pre>
+                </details>
+              `
+                )
+                .join('')}
+            </div>
+          `
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="surface-card">
+      <div class="card-head" style="flex-wrap:wrap;">
+        <div>
+          <h3 style="display:flex; align-items:center; gap:7px;">${ICONS.code}<span>${esc(
+            t.checkoutEmbedTitle
+          )}</span></h3>
+          <p style="margin:4px 0 0; font-size:0.82rem; color:var(--text-secondary);">${esc(
+            t.checkoutEmbedSubtitle
+          )}</p>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div class="snippet-tabs" role="tablist">
+            <button type="button" class="snippet-tab ${
+              state.checkoutSnippetTab === 'widget' ? 'active' : ''
+            }" data-snippet-tab="widget">JS Widget</button>
+            <button type="button" class="snippet-tab ${
+              state.checkoutSnippetTab === 'docker' ? 'active' : ''
+            }" data-snippet-tab="docker">Docker</button>
+            <button type="button" class="snippet-tab ${
+              state.checkoutSnippetTab === 'woocommerce' ? 'active' : ''
+            }" data-snippet-tab="woocommerce">WooCommerce</button>
+          </div>
+          <button type="button" class="btn btn-xs" id="btn-copy-snippet">${ICONS.copy}<span>${esc(
+            t.checkoutCopyCode
+          )}</span></button>
+        </div>
+      </div>
+      <pre class="cli-block">${esc(snippetCode)}</pre>
+    </div>
+  `;
+}
+
 function render(): void {
   const t = UI_STRINGS[state.locale];
   document.documentElement.lang = state.locale;
@@ -883,6 +1450,8 @@ function render(): void {
   let mainContent = '';
   if (state.tab === 'inspector') {
     mainContent = state.report ? renderDossierView(state.report) : renderEntryView();
+  } else if (state.tab === 'checkout') {
+    mainContent = renderCheckoutTab();
   } else if (state.tab === 'banking') {
     mainContent = renderBankingTab();
   } else if (state.tab === 'ledger') {
@@ -906,6 +1475,9 @@ function render(): void {
           <button type="button" class="nav-tab ${state.tab === 'inspector' ? 'active' : ''}" data-tab="inspector">
             ${ICONS.fileSearch}<span>${esc(t.tabInspector)}</span>
           </button>
+          <button type="button" class="nav-tab ${state.tab === 'checkout' ? 'active' : ''}" data-tab="checkout">
+            ${ICONS.creditCard}<span>${esc(t.tabCheckout)}</span>
+          </button>
           <button type="button" class="nav-tab ${state.tab === 'banking' ? 'active' : ''}" data-tab="banking">
             ${ICONS.calculator}<span>${esc(t.tabBanking)}</span>
           </button>
@@ -924,6 +1496,9 @@ function render(): void {
             <button type="button" class="lang-btn ${state.locale === 'fr' ? 'active' : ''}" data-lang="fr">FR</button>
             <button type="button" class="lang-btn ${state.locale === 'en' ? 'active' : ''}" data-lang="en">EN</button>
           </div>
+          <a class="nav-github-link" href="https://github.com/test-bit-sys/wasslcheck" target="_blank" rel="noopener noreferrer" aria-label="GitHub Repository" title="GitHub">
+            ${ICONS.github}
+          </a>
           <button type="button" class="icon-btn" id="btn-theme" aria-label="Toggle theme">
             ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}
           </button>
@@ -932,6 +1507,7 @@ function render(): void {
     </header>
 
     <main class="page-shell">${mainContent}</main>
+    ${renderCheckoutModal()}
     ${state.toastMessage ? `<div class="toast">${esc(state.toastMessage)}</div>` : ''}
   `;
 
@@ -958,6 +1534,7 @@ function bindEvents(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
     btn.onclick = () => {
       state.tab = (btn.dataset.tab as TabId) ?? 'inspector';
+      window.scrollTo({ top: 0 });
       render();
     };
   });
@@ -1140,7 +1717,319 @@ function bindEvents(): void {
       downloadJson('wasslcheck-replay-ledger.json', replayStore.getAll());
     };
   }
+
+  // Checkout Sandbox Tab Controls
+  const chkRipInput = document.getElementById('input-checkout-rip') as HTMLInputElement | null;
+  if (chkRipInput) {
+    chkRipInput.oninput = () => {
+      state.checkoutMerchantRipInput = chkRipInput.value;
+      const digits = normalizeDigits(chkRipInput.value);
+      if ((digits.length > 0 && digits.length <= 10) || digits.length === 20) {
+        checkoutSandbox.merchantRip = checkoutSandbox.normalizeMerchantRip(chkRipInput.value);
+      }
+    };
+    chkRipInput.onblur = () => render();
+  }
+
+  const chkLimitInput = document.getElementById('input-checkout-limit') as HTMLInputElement | null;
+  if (chkLimitInput) {
+    chkLimitInput.oninput = () => {
+      state.checkoutAutoLimitInput = chkLimitInput.value;
+      const n = Number(chkLimitInput.value);
+      if (Number.isFinite(n) && n >= 0) {
+        checkoutSandbox.autoApproveMaxDzd = n;
+      }
+    };
+  }
+
+  const chkCustomInput = document.getElementById('input-checkout-custom') as HTMLInputElement | null;
+  if (chkCustomInput) {
+    chkCustomInput.oninput = () => {
+      state.checkoutCustomAmountInput = chkCustomInput.value;
+    };
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-create-order]').forEach((btn) => {
+    btn.onclick = async () => {
+      const t = UI_STRINGS[state.locale];
+      const kind = btn.dataset.createOrder;
+      const session =
+        kind === 'prod1'
+          ? await checkoutSandbox.createSession({
+              productTitle: t.checkoutProd1Title,
+              baseAmountDzd: 2500,
+            })
+          : await checkoutSandbox.createSession({
+              productTitle: t.checkoutProd2Title,
+              baseAmountDzd: 900,
+            });
+      state.activeCheckoutSessionId = session.id;
+      state.checkoutNotifyText =
+        state.locale === 'ar'
+          ? `بريد الجزائر: تم استلام تحويل بريدي موب بمبلغ ${session.expectedAmountDzd.toFixed(2)} دج مرجع 88429104`
+          : `Algérie Poste: Vous avez reçu un virement BaridiMob de ${session.expectedAmountDzd.toFixed(2)} DZD. Réf: 88429104`;
+      render();
+    };
+  });
+
+  const btnCreateCustom = document.getElementById('btn-create-custom-order');
+  if (btnCreateCustom) {
+    btnCreateCustom.onclick = async () => {
+      const amt = Number(state.checkoutCustomAmountInput);
+      if (!Number.isFinite(amt) || amt < 500 || amt > 199900) {
+        showToast(
+          state.locale === 'ar'
+            ? 'أدخل مبلغاً بين 500 و199,900 دج'
+            : 'Enter an amount between 500 and 199,900 DZD'
+        );
+        return;
+      }
+      const session = await checkoutSandbox.createSession({
+        productTitle: state.locale === 'ar' ? 'طلب مخصص (معاينة)' : 'Custom Order (Preview)',
+        baseAmountDzd: amt,
+      });
+      state.activeCheckoutSessionId = session.id;
+      state.checkoutNotifyText =
+        state.locale === 'ar'
+          ? `بريد الجزائر: تم استلام تحويل بريدي موب بمبلغ ${session.expectedAmountDzd.toFixed(2)} دج مرجع 88429104`
+          : `Algérie Poste: Vous avez reçu un virement BaridiMob de ${session.expectedAmountDzd.toFixed(2)} DZD. Réf: 88429104`;
+      render();
+    };
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-open-session]').forEach((btn) => {
+    btn.onclick = () => {
+      state.activeCheckoutSessionId = btn.dataset.openSession ?? null;
+      render();
+    };
+  });
+
+  const handleSimNotifyForSession = async (sessionId: string) => {
+    const s = checkoutSandbox.sessions.find((x) => x.id === sessionId);
+    if (!s) return;
+    const msg =
+      state.locale === 'ar'
+        ? `بريد الجزائر: تم استلام تحويل بريدي موب بمبلغ ${s.expectedAmountDzd.toFixed(2)} دج مرجع ${Math.floor(
+            10000000 + Math.random() * 89999999
+          )}`
+        : `Algérie Poste: Vous avez reçu un virement BaridiMob de ${s.expectedAmountDzd.toFixed(2)} DZD. Réf: ${Math.floor(
+            10000000 + Math.random() * 89999999
+          )}`;
+    const res = await checkoutSandbox.ingestBankNotification(msg);
+    if (res.matched) {
+      showToast(
+        state.locale === 'ar'
+          ? `تمت المطابقة وتأكيد ${s.orderId} تلقائياً!`
+          : `Matched & Confirmed ${s.orderId}!`
+      );
+    }
+    render();
+  };
+
+  document.querySelectorAll<HTMLButtonElement>('[data-sim-notify-session]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.simNotifySession;
+      if (id) void handleSimNotifyForSession(id);
+    };
+  });
+
+  const modalSimNotify = document.getElementById('btn-modal-sim-notify');
+  if (modalSimNotify) {
+    modalSimNotify.onclick = () => {
+      const id = modalSimNotify.dataset.sessionId;
+      if (id) void handleSimNotifyForSession(id);
+    };
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-approve-session]').forEach((btn) => {
+    btn.onclick = async () => {
+      const id = btn.dataset.approveSession;
+      if (!id) return;
+      await checkoutSandbox.manualApprove(id);
+      showToast(state.locale === 'ar' ? 'تم اعتماد الجلسة وإرسال Webhook' : 'Approved & Webhook Fired');
+      render();
+    };
+  });
+
+  const notifyInput = document.getElementById('input-notify-text') as HTMLInputElement | null;
+  if (notifyInput) {
+    notifyInput.oninput = () => {
+      state.checkoutNotifyText = notifyInput.value;
+    };
+  }
+
+  const sendCustomNotify = document.getElementById('btn-send-custom-notify');
+  if (sendCustomNotify) {
+    sendCustomNotify.onclick = async () => {
+      const text = state.checkoutNotifyText.trim();
+      if (!text) return;
+      const res = await checkoutSandbox.ingestBankNotification(text);
+      if (res.matched && res.session) {
+        showToast(
+          state.locale === 'ar'
+            ? `تم تأكيد ${res.session.orderId} عبر إشعار بريد الجزائر`
+            : `Confirmed ${res.session.orderId} via credit alert`
+        );
+      } else {
+        showToast(
+          state.locale === 'ar'
+            ? `تم تجاهل الإشعار (${res.reason})`
+            : `Notification ignored (${res.reason})`
+        );
+      }
+      render();
+    };
+  }
+
+  const testDebitBtn = document.getElementById('btn-test-debit-notify');
+  if (testDebitBtn) {
+    testDebitBtn.onclick = async () => {
+      const active = checkoutSandbox.sessions.find((s) => s.status !== 'CONFIRMED');
+      const amt = active ? active.expectedAmountDzd.toFixed(2) : '2547.00';
+      const debitMsg =
+        state.locale === 'ar'
+          ? `بريد الجزائر: تم خصم مبلغ ${amt} دج من حسابك (تحويل صادر)`
+          : `Algérie Poste: Votre compte a été débité de ${amt} DZD (virement effectué)`;
+      state.checkoutNotifyText = debitMsg;
+      const res = await checkoutSandbox.ingestBankNotification(debitMsg);
+      showToast(
+        state.locale === 'ar'
+          ? `حماية فعّالة: تم تجاهل إشعار الخصم الصادر (${res.reason})`
+          : `Protected: outgoing debit ignored (${res.reason})`
+      );
+      render();
+    };
+  }
+
+  // Snippet switcher & copy
+  document.querySelectorAll<HTMLButtonElement>('[data-snippet-tab]').forEach((btn) => {
+    btn.onclick = () => {
+      const tab = btn.dataset.snippetTab as 'widget' | 'docker' | 'woocommerce';
+      state.checkoutSnippetTab = tab;
+      render();
+    };
+  });
+
+  const copySnippetBtn = document.getElementById('btn-copy-snippet');
+  if (copySnippetBtn) {
+    copySnippetBtn.onclick = () => {
+      void navigator.clipboard?.writeText(getIntegrationSnippet(state.checkoutSnippetTab));
+      showToast(UI_STRINGS[state.locale].copySuccess);
+    };
+  }
+
+  // Generic copy buttons (inside modal)
+  document.querySelectorAll<HTMLButtonElement>('[data-copy-text]').forEach((btn) => {
+    btn.onclick = () => {
+      const val = btn.dataset.copyText ?? '';
+      void navigator.clipboard?.writeText(val);
+      showToast(UI_STRINGS[state.locale].copySuccess);
+    };
+  });
+
+  // Checkout Modal events
+  const closeModalBtn = document.getElementById('btn-close-modal');
+  if (closeModalBtn) {
+    closeModalBtn.onclick = () => {
+      state.activeCheckoutSessionId = null;
+      render();
+    };
+  }
+  const modalBackdrop = document.getElementById('checkout-modal-backdrop');
+  if (modalBackdrop) {
+    modalBackdrop.onclick = (e) => {
+      if (e.target === modalBackdrop) {
+        state.activeCheckoutSessionId = null;
+        render();
+      }
+    };
+  }
+
+  const submitModalFile = async (file: File) => {
+    const sid = state.activeCheckoutSessionId;
+    if (!sid) return;
+    state.checkoutBusy = true;
+    render();
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+      const ocrText = isPdf ? (await lazyExtractPdfText(bytes)) ?? undefined : undefined;
+      await checkoutSandbox.submitReceipt(sid, {
+        fileName: file.name,
+        mimeType: file.type || (isPdf ? 'application/pdf' : 'image/png'),
+        bytes,
+        ocrText,
+      });
+    } finally {
+      state.checkoutBusy = false;
+      render();
+    }
+  };
+
+  const modalDropzone = document.getElementById('modal-dropzone');
+  const modalFileInput = document.getElementById('modal-file-input') as HTMLInputElement | null;
+  if (modalDropzone && modalFileInput) {
+    modalDropzone.onclick = () => modalFileInput.click();
+    modalDropzone.ondragover = (e) => {
+      e.preventDefault();
+    };
+    modalDropzone.ondrop = (e) => {
+      e.preventDefault();
+      const f = e.dataTransfer?.files?.[0];
+      if (f) void submitModalFile(f);
+    };
+    modalFileInput.onchange = () => {
+      const f = modalFileInput.files?.[0];
+      if (f) void submitModalFile(f);
+    };
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-sandbox-receipt]').forEach((btn) => {
+    btn.onclick = async () => {
+      const sid = state.activeCheckoutSessionId;
+      if (!sid) return;
+      const session = checkoutSandbox.sessions.find((s) => s.id === sid);
+      if (!session) return;
+
+      const mode = btn.dataset.sandboxReceipt as 'clean' | 'forged' | 'wrong-rip' | 'replay';
+      state.checkoutBusy = true;
+      render();
+      try {
+        if (mode === 'replay') {
+          const prevBytes = checkoutSandbox.getLastCleanPdf();
+          if (prevBytes) {
+            await checkoutSandbox.submitReceipt(sid, {
+              fileName: 'reused_previous_receipt_specimen.pdf',
+              mimeType: 'application/pdf',
+              bytes: prevBytes,
+            });
+          }
+        } else {
+          const sample = buildSandboxTestReceiptPdf({
+            mode,
+            amountDzd: session.expectedAmountDzd,
+            merchantRip: session.merchantRip,
+          });
+          await checkoutSandbox.submitReceipt(sid, {
+            fileName: sample.fileName,
+            mimeType: 'application/pdf',
+            bytes: sample.bytes,
+          });
+        }
+      } finally {
+        state.checkoutBusy = false;
+        render();
+      }
+    };
+  });
 }
+
+window.addEventListener('keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && state.activeCheckoutSessionId) {
+    state.activeCheckoutSessionId = null;
+    render();
+  }
+});
 
 window.addEventListener('paste', (event: ClipboardEvent) => {
   if (state.tab !== 'inspector') return;

@@ -7,6 +7,7 @@ coverage/
 Thumbs.db
 .env
 .env.*
+!.env.example
 seen-receipts.json
 *.local.json
 test-fixtures/

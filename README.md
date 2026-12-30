@@ -1,80 +1,128 @@
 <div dir="rtl">
 
-# 🛡️ وصل شيك — WasslCheck
+# وصل شيك — WasslCheck
 
-**أول محرّك مفتوح المصدر في الجزائر للتحليل الجنائي والتحقق المحلي (100% Offline) من صحة وصولات الدفع الجزائرية: BaridiMob وECCP وSATIM (CIB / الذهبية).**
+**أول منظومة مفتوحة المصدر في الجزائر تجمع بين الفحص الجنائي المحلي 100% لوصولات الدفع (BaridiMob / ECCP / SATIM) وبوابة الدفع الآلي ذاتية الاستضافة للمتاجر والمواقع الجزائرية.**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](./LICENSE)
-[![Zero Upload](https://img.shields.io/badge/Privacy-100%25%20Local%20%2F%20Zero%20Upload-10b981.svg)](#الخصوصية-والأمان)
-[![TypeScript](https://img.shields.io/badge/TypeScript-Zero%20Runtime%20Deps-blue.svg)](#البنية-الهندسية)
+[![Live Preview](https://img.shields.io/badge/Live%20Preview-GitHub%20Pages-0b5d47?style=for-the-badge)](https://test-bit-sys.github.io/wasslcheck/)
+[![CI](https://img.shields.io/github/actions/workflow/status/test-bit-sys/wasslcheck/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/test-bit-sys/wasslcheck/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-b5810a?style=for-the-badge)](./LICENSE)
+[![Zero Upload](https://img.shields.io/badge/Privacy-100%25%20Local%20%2F%20Zero%20Upload-0b5d47?style=for-the-badge)](#الخصوصية-والأمان)
 
----
-
-## لماذا WasslCheck؟ (المشكلة الحقيقية)
-
-يعتمد آلاف التجار الإلكترونيين، المستقلين (Freelancers)، ومقدمي الخدمات الرقمية في الجزائر يومياً على وصولات **BaridiMob** و**CCP** و**SATIM** المرسلة عبر واتساب أو ماسنجر أو إنستغرام — ومع انتشار تطبيقات تزوير وصولات بريدي موب وتعديل ملفات الـ PDF عبر iLovePDF وCanva وPhotoshop، يتعرض البائعون لخسائر مالية متكررة، خاصة عند تأخر إشعارات SMS أو ضغط سيرفرات الدفع.
-
-**WasslCheck** يعمل **محلياً 100%** (داخل متصفحك أو جهازك دون رفع أي ملف لأي سيرفر) ليكون **خط دفاع جنائي أول فوري** يفحص الوصل عبر 4 طبقات مستقلة:
-
-1. **الفحص الجنائي لبنية ملف PDF (`PDF Forensics`):**
-   * يفحص البايتات الخام للملف (بما في ذلك الجداول المضغوطة بـ `FlateDecode`) دون الاعتماد على عارضي الـ PDF التقليديين.
-   * يكشف بصمات برامج التعديل والتصميم (`iLovePDF`، `Canva`، `Sejda`، `Smallpdf`، `Adobe Acrobat`، `Photoshop`...) في `/Info` وداخل حزم `XMP XML`.
-   * يرصد التعديلات اللاحقة (`Incremental Updates` / تعدد `%%EOF`)، اختلاف تاريخ الإنشاء عن تاريخ التعديل، **مستطيلات التغطية البيضاء (`Whiteout Cover-ups`)** التي تخفي المبلغ الأصلي، طبقات التعليقات (`FreeText Annotations`)، وحقن خطوط غريبة في خانة المبلغ!
-2. **التحقق الرياضي والمنطقي من قواعد الدفع الجزائرية (`DZ Banking Math`):**
-   * يتحقق من صحة أي رقم **RIP/RIB جزائري (20 رقماً)** وفق خوارزمية بنك الجزائر (**Modulo 97**)، ويدعم حساب مفتاح **CCP** الكلاسيكي والتعرف على البنوك الجزائرية (`001` BNA إلى `036` BNP).
-   * يتحقق من **عمولات تحويل BaridiMob الرسمية** (`12 / 15 / 18 / 21 / 24 دج` حسب شريحة المبلغ) والسقف اليومي (`200,000 دج`) — وهي أشهر ثغرة يقع فيها المزوّرون عند تعديل المبلغ ونسيان تعديل العمولة!
-   * يطابق **RIP المستلم** (الكامل أو المقنّع مثل `00799999******020091`) والمبلغ مع حساب التاجر لحمايتك من الاحتيال الثلاثي.
-3. **الفحص البصري للقطات الشاشة (`Image & ELA Forensics`):**
-   * يفحص ترويسات `PNG`/`JPEG`/`EXIF`/`XMP` وتوقيع `Adobe Photoshop IRB (APP13/8BIM)`.
-   * يحسب **خريطة حرارية موضعية للتلاعب (`ELA / Chroma-Ringing & Flat-Patch Heatmap`)** تُعرض مباشرة فوق لقطة الشاشة لتكشف المناطق المعدّلة بالعين المجردة.
-4. **كشف إعادة استخدام الوصل الحقيقي مع حماية الخصوصية (`Zero-PII Replay Guard`):**
-   * يحفظ فقط بصمات **SHA-256 مشفّرة (Salted)** وبصمات بصرية **`dHash` (64-bit)** تقاوم ضغط واتساب وماسنجر — دون تخزين أي اسم أو RIP أو مبلغ — لتنبيهك فوراً إذا أُعيد إرسال نفس الوصل الحقيقي!
+> **جرّب المنصة مباشرة الآن بدون تثبيت:**
+> **[https://test-bit-sys.github.io/wasslcheck/](https://test-bit-sys.github.io/wasslcheck/)**
+> يتضمن الموقع **استوديو الفحص الجنائي المحلي** + **معاينة حيّة تفاعلية لبوابة الدفع الآلي ولوحة التاجر وWebhooks الموقّعة بـ HMAC-SHA256** + **حاسبة RIP/CCP وعمولات بريد الجزائر**.
+> **نظام التصميم على Figma:** [WasslCheck Design System](https://www.figma.com/design/kRbeYZm7MovWoKQsUFBGSH)
 
 ---
 
-## مكونات المستودع (Monorepo Architecture)
+## لماذا WasslCheck؟ (المشكلتان الحقيقيتان في الجزائر)
+
+1. **تزوير الوصولات وإعادة استخدامها:** يعتمد آلاف التجار الإلكترونيين والمستقلين في الجزائر على وصولات **BaridiMob** و**CCP** و**SATIM** عبر واتساب وماسنجر — ومع انتشار أدوات تعديل ملفات PDF (مثل iLovePDF وCanva وPhotoshop)، يتعرض البائعون لخسائر مالية متكررة.
+2. **غياب بوابة BaridiMob آلية سهلة الإدماج:** أغلب المواقع والتطبيقات الجزائرية تضطر للتحقق اليدوي من كل تحويل أو الانتظار الطويل لملفات الاعتماد البنكية. **WasslCheck Checkout** يمكّن أي موقع أو متجر WooCommerce من أتمتة الدفع عبر **BaridiMob** باستضافة ذاتية 100% عبر مبلغ فريد + فحص جنائي فوري للوصل + مطابقة إشعارات بريد الجزائر (Layer 2).
+
+---
+
+## كيف تعمل المنظومة؟ (Architecture)
+
+```mermaid
+flowchart LR
+    Buyer["الزبون يحوّل المبلغ الفريد عبر BaridiMob<br/>(مثلاً 2,547.00 دج)"] --> Upload["رفع وصل PDF في الودجت"]
+    Upload --> Forensics["الطبقة 1: محرّك @wasslcheck/core<br/>PDF X-Ray + Mod-97 RIP + العمولات + Anti-Replay"]
+    Forensics -- "تزوير / تكرار / RIP خاطئ" --> Reject["رفض فوري + Webhook"]
+    Forensics -- "وصل سليم" --> Threshold{"هل المبلغ ≤ الحد التلقائي؟"}
+    Threshold -- "نعم (مبالغ صغيرة)" --> Confirm["تأكيد الطلب + HMAC-SHA256 Webhook"]
+    Threshold -- "لا (مبالغ متوسطة/كبيرة)" --> Signal["الطبقة 2: مطابقة إشعار بريد الجزائر<br/>(Android Relay / IMAP)"]
+    Signal --> Confirm
+```
+
+---
+
+## أبرز القدرات التقنية
+
+### 1. الفحص الجنائي العميق في `@wasslcheck/core` (Zero Runtime Dependencies)
+* **الأشعة السينية للـ PDF (`PDF Forensics`):** فك ضغط `FlateDecode` و`/ObjStm`، تفكيك جداول `/ToUnicode` CMap وTrueType `cmap`، رصد بصمات المحررات (`iLovePDF`، `Canva`، `Photoshop`، `Skia/PDF`...)، مراجعات `%%EOF` المتعددة، مربعات التغطية البيضاء (`Whiteout Boxes`)، طبقات `FreeText`، وانحراف أعمدة/خطوط الأرقام المعدّلة في مكانها (`Δx` / `Δy` / `Δsize` / تكرار نفس الخط).
+* **الرياضيات المصرفية الجزائرية (`DZ Banking Math`):** تدقيق مفاتيح **RIP/RIB (20 رقماً)** حسب تنظيم بنك الجزائر (**Modulo 97**)، تحويل **CCP ↔ RIP** بدقة كاملة، والتحقق من **جدول عمولات BaridiMob الرسمي** (`12 / 15 / 18 / 21 / 24 دج`) والسقف اليومي (`200,000 دج`).
+* **الفحص البصري للقطات الشاشة (`Image & ELA Heatmap`):** رصد ترويسات `Photoshop APP13/8BIM` و`PNG tEXt` وحساب **خريطة حرارية ELA** موضعية لكشف رقع التغطية المسطحة وتشوّهات البكسل.
+* **سجل منع التكرار بدون بيانات شخصية (`Zero-PII Replay Guard`):** بصمات `SHA-256` مشفّرة (`Salted`) + بصمة بصرية `64-bit dHash` تقاوم إعادة ضغط واتساب وماسنجر.
+
+### 2. بوابة الدفع الآلي ذاتية الاستضافة (`Checkout Server` + `Widget` + `WooCommerce`)
+* **مبلغ فريد تلقائي (`Unique Dinar Offset`):** إضافة فرق رمزي (`+1` إلى `+99 دج`) لربط كل طلب بتحويله بدقة 100%.
+* **تأكيد مزدوج (Layer 1 + Layer 2):** فحص جنائي فوري للوصل + مطابقة إشعار بريد الجزائر الوارد (مع رفض تلقائي لإشعارات الخصم الصادر).
+* **أمان بمستوى الإنتاج:** توقيع Webhooks بـ **HMAC-SHA256** (`X-WasslCheck-Signature: t=...,v1=...`)، مقارنة مفاتيح مقاومة لهجمات التوقيت (`crypto.timingSafeEqual`)، حماية SSRF، واستخراج نصوص fallback عبر `pdfjs-dist` لوصولات BaridiMob المشفّرة.
+* **جاهز للإدماج:** ودجت JavaScript معزول بـ **Shadow DOM** (`wasslcheck-checkout.js`)، إضافة **WordPress / WooCommerce** جاهزة، ومخطط تطبيق Android `NotificationListenerService`.
+
+---
+
+## بنية المستودع (Monorepo)
 
 ```text
 wasslcheck/
 ├── packages/
 │   ├── core/            # @wasslcheck/core            — المحرّك الجنائي (Zero runtime deps، يعمل في Node والمتصفح والإضافة)
 │   ├── cli/             # @wasslcheck/cli             — أداة سطر الأوامر للمطورين والبوتات (Exit code 0 / 2)
-│   ├── checkout-server/ # @wasslcheck/checkout-server — خادم الدفع الذاتي بمبلغ فريد ومطابقة إشعارات بريد الجزائر + Webhooks موقّعة بـ HMAC
+│   ├── checkout-server/ # @wasslcheck/checkout-server — خادم الدفع الذاتي + مطابقة الإشعارات + لوحة التاجر + Webhooks
 │   └── checkout-widget/ # @wasslcheck/checkout-widget — ودجت Checkout جاهز للتضمين بسطر كود واحد (Shadow DOM)
 ├── apps/
-│   ├── web/             # @wasslcheck/web             — استوديو الفحص الجنائي عبر الويب (100% Client-Side، عربي/فرنسي/إنجليزي)
+│   ├── web/             # @wasslcheck/web             — الموقع التفاعلي: استوديو الفحص + لوحة معاينة الدفع الآلي (GitHub Pages)
 │   └── extension/       # @wasslcheck/extension       — إضافة Chrome/Edge (Manifest V3) لـ WhatsApp Web وMessenger
 ├── plugins/
 │   └── woocommerce-wasslcheck/ # إضافة WordPress / WooCommerce جاهزة للتنصيب وتأكيد الطلبات تلقائياً
 ├── docs/
 │   └── android-notification-listener.md # مخطط مُرحّل إشعارات أندرويد وIMAP للتأكيد المزدوج 100%
-├── CONTRIBUTING.md      # دليل المساهمة وإضافة بصمات الوصولات الرسمية بدون تسريب بيانات شخصية
-└── SECURITY.md          # سياسة الأمان والنطاق الدفاعي الحصري
+├── Dockerfile & docker-compose.yml      # استضافة ذاتية بأمر واحد عبر Docker
+└── .env.example                         # قالب المتغيرات البيئية لخادم الدفع
 ```
 
 ---
 
 ## التشغيل السريع (Quick Start)
 
+### أ. التشغيل المحلي للمطورين
+
 ```bash
-# 1. تثبيت التبعيات وبناء جميع الحزم
+git clone https://github.com/test-bit-sys/wasslcheck.git
+cd wasslcheck
 npm install
 npm run build
-
-# 2. تشغيل جميع الاختبارات الجنائية (Core + CLI)
 npm test
 
-# 3. تشغيل استوديو الفحص الجنائي عبر الويب (100% Client-Side)
+# تشغيل الموقع التفاعلي (استوديو الفحص + معاينة بوابة الدفع)
 npm run dev:web
 
-# 4. تشغيل خادم بوابة الدفع الآلي + المتجر التجريبي ولوحة التاجر (http://127.0.0.1:4242)
+# تشغيل خادم بوابة الدفع الآلي الحقيقي + المتجر التجريبي (http://127.0.0.1:4242)
 npm run dev:checkout
 ```
 
-### استخدام أداة سطر الأوامر (CLI)
+### ب. الاستضافة الذاتية عبر Docker (دقيقة واحدة)
 
 ```bash
-# فحص وصل PDF ومطابقته مع رقم RIP التاجر والمبلغ وسجل منع التكرار
+cp .env.example .env
+# عدّل WASSLCHECK_MERCHANT_RIP والمفاتيح السرية داخل .env
+docker compose up -d --build
+curl http://127.0.0.1:4242/health
+```
+
+### ج. التضمين في أي موقع HTML / React / Vue
+
+```html
+<script src="https://pay.yourdomain.dz/widget/wasslcheck-checkout.js"></script>
+<script>
+  WasslCheckCheckout.open({
+    serverUrl: 'https://pay.yourdomain.dz',
+    sessionId: 'wcs_created_from_your_backend',
+    locale: 'ar',
+    onConfirmed: (session) => {
+      window.location.href = '/thank-you?order=' + session.orderId;
+    }
+  });
+</script>
+```
+
+### د. أداة سطر الأوامر (CLI)
+
+```bash
+# فحص وصل PDF ومطابقته مع RIP التاجر والمبلغ وسجل منع التكرار (exit 0 = سليم، 2 = مرفوض)
 npm run cli -- inspect ./receipt.pdf --expected-rip 00799999000000020091 --expected-amount 15000 --replay-db ./seen.json --record --lang ar
 
 # التحقق من RIP/RIB أو تحويل CCP إلى RIP كامل مع حساب عمولة BaridiMob
@@ -82,25 +130,20 @@ npm run cli -- rip 200 --amount 15000
 
 # استخراج بصمة هيكلية مجهولة (بدون أي بيانات شخصية) للمساهمة في GitHub
 npm run cli -- fingerprint ./genuine-baridimob.pdf --issuer baridimob --name baridimob-2026
-
-# توليد 6 وصولات اختبار اصطناعية (سليمة ومزوّرة) للتجربة الفورية
-npm run cli -- fixtures --out ./demo-fixtures
 ```
 
-### تثبيت إضافة المتصفح (Chrome / Edge / Brave)
+### هـ. إضافة المتصفح (Chrome / Edge / Brave)
 
 1. شغّل `npm run build` لتوليد الحزمة الجاهزة في `apps/extension/dist`.
-2. افتح `chrome://extensions` (أو `edge://extensions`) وفعّل **Developer mode**.
-3. اضغط **Load unpacked** واختر المجلد `apps/extension/dist`.
-4. الآن يمكنك النقر بالزر الأيمن على أي صورة وصل داخل **WhatsApp Web / Messenger / Instagram** أو لصقها بـ `Ctrl+V` داخل الإضافة لفحصها محلياً في ثانية!
+2. افتح `chrome://extensions` ← فعّل **Developer mode** ← اضغط **Load unpacked** واختر `apps/extension/dist`.
+3. انقر بالزر الأيمن على أي صورة وصل في **WhatsApp Web / Messenger / Instagram** أو الصقها بـ `Ctrl+V` لفحصها محلياً فوراً.
 
 ---
 
 ## الخصوصية والأمان وحدود التحقق
 
-* **خصوصية مطلقة:** كل تحليل PDF، استخراج نصوص، حساب ELA، وتوليد SHA-256 يعمل محلياً 100% — لا يوجد أي خادم خلفي ولا أي تتبع.
-* **تنبيه مهني صريح:** WasslCheck أداة فرز جنائي فوري تصطاد الغالبية الساحقة من محاولات التعديل والتزوير والتكرار، لكنها **ليست بديلاً عن التأكد من وصول الرصيد الفعلي داخل تطبيق BaridiMob أو ECCP في المبالغ المتوسطة والكبيرة**.
-* **نصيحة ذهبية للتجار:** اطلب دائماً من الزبون إرسال **ملف PDF الأصلي** الصادر مباشرة من تطبيق BaridiMob بدل الاكتفاء بلقطة شاشة.
+* **خصوصية مطلقة في استوديو الفحص:** كل تحليل PDF، استخراج نصوص، خريطة ELA، وبصمات SHA-256 تعمل **100% محلياً داخل متصفحك** — لا يُرفع أي ملف لأي خادم خارجي.
+* **حدود مهنية صريحة:** الفحص الجنائي للوصل (الطبقة 1) خط دفاع فوري يلتقط الغالبية الساحقة من التزوير والتكرار، لكنه **لا يُغني في المبالغ المتوسطة والكبيرة عن الطبقة 2 (إشعار بريد الجزائر الوارد) أو التأكد من رصيدك الفعلي داخل تطبيق BaridiMob**.
 
 </div>
 
@@ -108,11 +151,11 @@ npm run cli -- fixtures --out ./demo-fixtures
 
 ## English Overview
 
-**WasslCheck** is an open-source, **100% local (zero-upload)** forensic authenticity verifier for Algerian payment receipts (**BaridiMob**, **ECCP**, and **SATIM CIB / Edahabia**).
+**WasslCheck** is an open-source Algerian payment receipt forensic verifier (**BaridiMob**, **ECCP**, **SATIM CIB/Edahabia**) and **self-hosted automated BaridiMob checkout engine**.
 
-- **Zero-dependency core (`@wasslcheck/core`)**: Raw binary PDF forensic inspector (with safe `FlateDecode` decompression, whiteout box detection, `%%EOF` incremental update checks, `/Producer` & XMP editor signature matching, rogue font family detection), verified Bank of Algeria **Mod-97 RIB/RIP** & classic **CCP** math, official **BaridiMob progressive commission rules** (`12/15/18/21/24 DZD` & `200,000 DZD` daily limit), pure-TypeScript **PNG/JPEG metadata + localized ELA thermal heatmap**, and **zero-PII salted SHA-256 + 64-bit `dHash` replay guard**.
-- **CLI (`@wasslcheck/cli`)**: Automation-ready (`exit 0` clean / `exit 2` suspicious or forged), JSON output, RIP calculator, and PII-free community profile exporter (`wasslcheck fingerprint`).
-- **Privacy-First Web Forensic Studio (`@wasslcheck/web`)**: Trilingual (`AR` RTL / `FR` / `EN`), paste-from-clipboard (`Ctrl+V`), interactive ELA heatmap overlay, synthetic specimen demo lab, CCP/RIP/Fee utility, and local replay ledger.
-- **Browser Extension (`@wasslcheck/extension`)**: Manifest V3 extension for Chrome/Edge to inspect receipts directly from WhatsApp Web, Messenger & Instagram.
+- **Live Interactive Preview (Forensic Studio + Auto Checkout Sandbox):** [https://test-bit-sys.github.io/wasslcheck/](https://test-bit-sys.github.io/wasslcheck/)
+- **Figma Design System:** [WasslCheck UI System](https://www.figma.com/design/kRbeYZm7MovWoKQsUFBGSH)
+- **Zero-Dependency Core (`@wasslcheck/core`):** Raw binary PDF structural X-Ray (`FlateDecode`, `/ObjStm`, `/ToUnicode` CMap, TrueType `cmap`, whiteout boxes, `%%EOF` revisions, column/baseline/font-size drift), Bank of Algeria **Mod-97 RIB/RIP** & **CCP** math, official **BaridiMob fee schedule** (`12–24 DZD` & `200,000 DZD` ceiling), pure-TypeScript **ELA heatmap**, and **zero-PII salted SHA-256 + 64-bit `dHash` replay guard**.
+- **Self-Hosted Checkout Ecosystem (`@wasslcheck/checkout-server` + `@wasslcheck/checkout-widget` + WooCommerce Plugin):** Deterministic unique-dinar amount allocation (`+1..+99 DZD`), instant forensic verification + `pdfjs-dist` fallback for encrypted BaridiMob PDFs, Layer-2 Algérie Poste incoming credit notification matching, `timingSafeEqual` auth, SSRF guard, Stripe-style **HMAC-SHA256 webhooks**, Shadow-DOM embeddable widget, WordPress/WooCommerce plugin, and 1-command Docker deployment.
 
 Licensed under **MIT**. See [CONTRIBUTING.md](./CONTRIBUTING.md) and [SECURITY.md](./SECURITY.md).

@@ -4,9 +4,60 @@ export interface UiStrings {
   brandAr: string;
   privacyBadge: string;
   tabInspector: string;
+  tabCheckout: string;
   tabBanking: string;
   tabLedger: string;
   tabGuide: string;
+  extractedTextToggle: string;
+  checkoutTitle: string;
+  checkoutSubtitle: string;
+  checkoutBadgeLive: string;
+  checkoutFlow1Title: string;
+  checkoutFlow1Desc: string;
+  checkoutFlow2Title: string;
+  checkoutFlow2Desc: string;
+  checkoutFlow3Title: string;
+  checkoutFlow3Desc: string;
+  checkoutStoreTitle: string;
+  checkoutDashboardTitle: string;
+  checkoutMerchantRipLabel: string;
+  checkoutAutoLimitLabel: string;
+  checkoutPayBtn: string;
+  checkoutCustomBtn: string;
+  checkoutCustomLabel: string;
+  checkoutProd1Title: string;
+  checkoutProd1Desc: string;
+  checkoutProd1Tag: string;
+  checkoutProd2Title: string;
+  checkoutProd2Desc: string;
+  checkoutProd2Tag: string;
+  checkoutKpiPending: string;
+  checkoutKpiConfirmed: string;
+  checkoutKpiRejected: string;
+  checkoutEmptySessions: string;
+  checkoutOpenModalBtn: string;
+  checkoutSimNotifyBtn: string;
+  checkoutManualApproveBtn: string;
+  checkoutNotifyBoxTitle: string;
+  checkoutNotifyPlaceholder: string;
+  checkoutNotifySendBtn: string;
+  checkoutNotifyDebitBtn: string;
+  checkoutWebhookTitle: string;
+  checkoutWebhookEmpty: string;
+  checkoutEmbedTitle: string;
+  checkoutEmbedSubtitle: string;
+  checkoutModalTitle: string;
+  checkoutModalAmountLabel: string;
+  checkoutModalOffsetHint: string;
+  checkoutModalRipLabel: string;
+  checkoutModalUploadTitle: string;
+  checkoutModalUploadSub: string;
+  checkoutModalQuickTests: string;
+  checkoutTestClean: string;
+  checkoutTestForged: string;
+  checkoutTestWrongRip: string;
+  checkoutTestReplay: string;
+  checkoutCopyCode: string;
   entryTitle: string;
   entrySubtitle: string;
   dropTitle: string;
@@ -66,9 +117,61 @@ export const UI_STRINGS: Record<Locale, UiStrings> = {
     brandAr: 'وصل شيك',
     privacyBadge: 'محلي 100% — بدون رفع',
     tabInspector: 'فحص الوصل',
+    tabCheckout: 'بوابة الدفع الآلي',
     tabBanking: 'حاسبة RIP والعمولات',
     tabLedger: 'سجل التكرار',
-    tabGuide: 'إضافة المتصفح',
+    tabGuide: 'الإضافة وCLI',
+    extractedTextToggle: 'عرض النص المستخرج من ملف PDF (للتدقيق)',
+    checkoutTitle: 'معاينة حيّة لبوابة الدفع الآلي عبر BaridiMob',
+    checkoutSubtitle:
+      'جرّب دورة الدفع الكاملة داخل متصفحك: توليد مبلغ فريد تلقائياً، فحص وصل الزبون جنائياً، مطابقة إشعار بريد الجزائر (Layer 2)، وإرسال Webhook موقّع بـ HMAC-SHA256.',
+    checkoutBadgeLive: 'بيئة معاينة تفاعلية 100%',
+    checkoutFlow1Title: '01 / مبلغ فريد',
+    checkoutFlow1Desc: 'إضافة فرق رمزي (+11 إلى +99 دج) لربط كل طلب بتحويله بدقة.',
+    checkoutFlow2Title: '02 / فحص جنائي فوري',
+    checkoutFlow2Desc: 'يرفض الوصل المزوّر أو المكرر أو ذي الـ RIP الخاطئ في أقل من ثانية.',
+    checkoutFlow3Title: '03 / إشعار + Webhook',
+    checkoutFlow3Desc: 'تأكيد مزدوج عند وصول إشعار بريد الجزائر وإرسال Webhook موقّع.',
+    checkoutStoreTitle: 'المتجر التجريبي التفاعلي',
+    checkoutDashboardTitle: 'لوحة التاجر وسجل Webhooks المباشر',
+    checkoutMerchantRipLabel: 'رقم RIP أو CCP المستلم (للمعاينة)',
+    checkoutAutoLimitLabel: 'حد الفتح الفوري بالوصل فقط (دج)',
+    checkoutPayBtn: 'ادفع عبر BaridiMob',
+    checkoutCustomBtn: 'إنشاء جلسة دفع',
+    checkoutCustomLabel: 'أو أنشئ طلباً بمبلغ مخصص (دج)',
+    checkoutProd1Title: 'دورة تطوير تطبيقات الويب (DZ Pro)',
+    checkoutProd1Desc: 'طلب فوق حد الفتح الفوري — يمر بالفحص الجنائي ثم ينتظر إشعار بريد الجزائر للتأكيد المزدوج 100%.',
+    checkoutProd1Tag: 'تأكيد مزدوج (PDF + إشعار)',
+    checkoutProd2Title: 'كتاب دليل التجارة الإلكترونية في الجزائر',
+    checkoutProd2Desc: 'طلب بقيمة منخفضة (≤ حد الفتح الفوري) — يُفعَّل فوراً عند اجتياز الفحص الجنائي للوصل.',
+    checkoutProd2Tag: 'فتح فوري بالوصل السليم',
+    checkoutKpiPending: 'قيد الانتظار / فحص',
+    checkoutKpiConfirmed: 'مؤكّدة تلقائياً',
+    checkoutKpiRejected: 'مرفوضة جنائياً',
+    checkoutEmptySessions: 'اضغط «ادفع عبر BaridiMob» على أي منتج لتجربة الجلسة المباشرة ونافذة الدفع.',
+    checkoutOpenModalBtn: 'نافذة الدفع',
+    checkoutSimNotifyBtn: 'محاكاة إشعار بريد الجزائر',
+    checkoutManualApproveBtn: 'اعتماد يدوي',
+    checkoutNotifyBoxTitle: 'مُحاكي ومُحلّل إشعارات بريد الجزائر (Layer 2)',
+    checkoutNotifyPlaceholder: 'مثال: تم استلام تحويل بريدي موب بمبلغ 2547.00 دج مرجع 88429104',
+    checkoutNotifySendBtn: 'إرسال الإشعار',
+    checkoutNotifyDebitBtn: 'تجربة إشعار خصم (يُرفض)',
+    checkoutWebhookTitle: 'سجل Webhooks الموقّعة (HMAC-SHA256)',
+    checkoutWebhookEmpty: 'ستظهر هنا الأحداث الموقّعة بـ X-WasslCheck-Signature فور بدء جلسة دفع.',
+    checkoutEmbedTitle: 'ادمج بوابة الدفع في موقعك خلال دقيقتين',
+    checkoutEmbedSubtitle: 'يعمل باستضافة ذاتية كاملة على خادمك (Docker / Node.js) مع ودجت JavaScript جاهز وإضافة WooCommerce.',
+    checkoutModalTitle: 'إتمام الدفع عبر BaridiMob',
+    checkoutModalAmountLabel: 'المبلغ المطلوب تحويله بدقة',
+    checkoutModalOffsetHint: 'يتضمن فرقاً رمزياً فريداً للتعرف الآلي على طلبك',
+    checkoutModalRipLabel: 'رقم RIP المستلم (بريد الجزائر)',
+    checkoutModalUploadTitle: 'ارفع وصل BaridiMob PDF الأصلي (أو اسحبه هنا)',
+    checkoutModalUploadSub: 'يمكنك رفع وصل حقيقي أو استخدام أزرار المحاكاة السريعة بالأسفل',
+    checkoutModalQuickTests: 'اختبار فوري بنماذج معاينة للجلسة الحالية:',
+    checkoutTestClean: 'وصل سليم مطابق',
+    checkoutTestForged: 'وصل مزوّر (iLovePDF)',
+    checkoutTestWrongRip: 'RIP مستلم خاطئ',
+    checkoutTestReplay: 'إعادة استخدام نفس الوصل',
+    checkoutCopyCode: 'نسخ الكود',
     entryTitle: 'تحقق من صحة وصل الدفع قبل تأكيد الطلب',
     entrySubtitle:
       'فحص جنائي فوري لوصولات BaridiMob وECCP وSATIM — يكشف تعديلات PDF، أخطاء العمولات، وتكرار الوصل داخل متصفحك فقط.',
@@ -134,9 +237,61 @@ export const UI_STRINGS: Record<Locale, UiStrings> = {
     brandAr: 'WasslCheck',
     privacyBadge: '100% Local — Zéro upload',
     tabInspector: 'Inspecteur',
+    tabCheckout: 'Paiement Auto',
     tabBanking: 'RIP & Frais',
     tabLedger: 'Anti-Rejeu',
     tabGuide: 'Extension & CLI',
+    extractedTextToggle: 'Afficher le texte brut extrait du PDF',
+    checkoutTitle: 'Aperçu en direct : Paiement Automatisé BaridiMob',
+    checkoutSubtitle:
+      'Testez tout le cycle dans votre navigateur : montant unique, analyse forensique du PDF, rapprochement par notification Algérie Poste (Layer 2) et webhooks HMAC-SHA256.',
+    checkoutBadgeLive: 'Sandbox Interactive 100% Locale',
+    checkoutFlow1Title: '01 / Montant Unique',
+    checkoutFlow1Desc: 'Ajoute un décalage (+11 à +99 DZD) pour lier chaque commande au virement.',
+    checkoutFlow2Title: '02 / Filtre Forensique',
+    checkoutFlow2Desc: 'Rejette immédiatement les reçus falsifiés, rejoués ou mauvais RIP.',
+    checkoutFlow3Title: '03 / Signal + Webhook',
+    checkoutFlow3Desc: 'Double confirmation par notification bancaire + webhook HMAC signé.',
+    checkoutStoreTitle: 'Boutique de démonstration',
+    checkoutDashboardTitle: 'Tableau de bord Marchand & Webhooks',
+    checkoutMerchantRipLabel: 'RIP / CCP Marchand (Aperçu)',
+    checkoutAutoLimitLabel: 'Seuil validation auto PDF seul (DZD)',
+    checkoutPayBtn: 'Payer via BaridiMob',
+    checkoutCustomBtn: 'Créer une session',
+    checkoutCustomLabel: 'Ou créer un montant personnalisé (DZD)',
+    checkoutProd1Title: 'Formation Full-Stack Web (DZ Pro)',
+    checkoutProd1Desc: 'Au-dessus du seuil auto — valide le PDF puis attend la notification Algérie Poste (100% sûr).',
+    checkoutProd1Tag: 'Double confirmation (PDF + Signal)',
+    checkoutProd2Title: 'Guide E-Commerce Algérie (PDF)',
+    checkoutProd2Desc: 'Petit montant (≤ seuil auto) — débloqué dès validation forensique du reçu PDF.',
+    checkoutProd2Tag: 'Validation instantanée',
+    checkoutKpiPending: 'En cours',
+    checkoutKpiConfirmed: 'Confirmées',
+    checkoutKpiRejected: 'Rejetées',
+    checkoutEmptySessions: 'Cliquez sur « Payer via BaridiMob » pour ouvrir le widget et tester le flux complet.',
+    checkoutOpenModalBtn: 'Ouvrir Widget',
+    checkoutSimNotifyBtn: 'Simuler Notif Algérie Poste',
+    checkoutManualApproveBtn: 'Approuver',
+    checkoutNotifyBoxTitle: 'Simulateur de notification Algérie Poste (Layer 2)',
+    checkoutNotifyPlaceholder: 'Ex: Vous avez reçu un virement BaridiMob de 2547.00 DZD. Réf: 88429104',
+    checkoutNotifySendBtn: 'Injecter le signal',
+    checkoutNotifyDebitBtn: 'Tester un débit (ignoré)',
+    checkoutWebhookTitle: 'Journal des Webhooks signés (HMAC-SHA256)',
+    checkoutWebhookEmpty: 'Les événements signés X-WasslCheck-Signature apparaîtront ici en direct.',
+    checkoutEmbedTitle: 'Intégrez le Checkout sur votre site en 2 minutes',
+    checkoutEmbedSubtitle: 'Auto-hébergé sur votre serveur (Docker / Node.js) avec widget JS isolé et plugin WooCommerce.',
+    checkoutModalTitle: 'Paiement via BaridiMob',
+    checkoutModalAmountLabel: 'Montant exact à transférer',
+    checkoutModalOffsetHint: 'Inclut un décalage unique pour identifier votre commande automatiquement',
+    checkoutModalRipLabel: 'RIP Bénéficiaire (Algérie Poste)',
+    checkoutModalUploadTitle: 'Importez votre reçu PDF BaridiMob original',
+    checkoutModalUploadSub: 'Testez un vrai PDF ou cliquez sur un scénario de simulation ci-dessous',
+    checkoutModalQuickTests: 'Tester instantanément sur cette session :',
+    checkoutTestClean: 'Reçu valide exact',
+    checkoutTestForged: 'Falsifié (iLovePDF)',
+    checkoutTestWrongRip: 'Mauvais RIP',
+    checkoutTestReplay: 'Rejeu même reçu',
+    checkoutCopyCode: 'Copier le code',
     entryTitle: 'Vérifiez vos reçus de paiement avant d’expédier',
     entrySubtitle:
       'Analyse forensique locale des reçus BaridiMob, ECCP et SATIM : structure binaire PDF, commissions Algérie Poste, carte thermique ELA et anti-rejeu.',
@@ -202,9 +357,61 @@ export const UI_STRINGS: Record<Locale, UiStrings> = {
     brandAr: 'WasslCheck',
     privacyBadge: '100% Local — Zero Upload',
     tabInspector: 'Inspector',
+    tabCheckout: 'Auto Checkout',
     tabBanking: 'RIP & Fees',
     tabLedger: 'Replay Ledger',
     tabGuide: 'Extension & CLI',
+    extractedTextToggle: 'View extracted raw PDF text lines',
+    checkoutTitle: 'Live Preview: Self-Hosted BaridiMob Auto Checkout',
+    checkoutSubtitle:
+      'Experience the full zero-API BaridiMob flow directly in your browser: unique dinar offsets, instant forensic PDF verification, Layer-2 Algérie Poste credit matching & HMAC-SHA256 webhooks.',
+    checkoutBadgeLive: '100% Interactive Sandbox',
+    checkoutFlow1Title: '01 / Unique Amount',
+    checkoutFlow1Desc: 'Allocates a +11..+99 DZD offset to match every order deterministically.',
+    checkoutFlow2Title: '02 / Forensic Gate',
+    checkoutFlow2Desc: 'Blocks tampered PDFs, wrong RIPs, fee errors & replayed receipts instantly.',
+    checkoutFlow3Title: '03 / Signal + Webhook',
+    checkoutFlow3Desc: 'Dual-confirms on Algérie Poste credit alert and fires an HMAC webhook.',
+    checkoutStoreTitle: 'Interactive Demo Storefront',
+    checkoutDashboardTitle: 'Live Merchant Dashboard & Webhooks',
+    checkoutMerchantRipLabel: 'Merchant RIP or CCP (Preview)',
+    checkoutAutoLimitLabel: 'PDF-Only Instant Limit (DZD)',
+    checkoutPayBtn: 'Pay with BaridiMob',
+    checkoutCustomBtn: 'Create Session',
+    checkoutCustomLabel: 'Or create a custom amount order (DZD)',
+    checkoutProd1Title: 'Full-Stack Web Engineering Course',
+    checkoutProd1Desc: 'Above instant limit — passes forensic PDF check, then awaits Layer-2 Algérie Poste notification.',
+    checkoutProd1Tag: 'Dual Confirm (PDF + Signal)',
+    checkoutProd2Title: 'Algerian E-Commerce Playbook (PDF)',
+    checkoutProd2Desc: 'Micro-order (≤ instant limit) — unlocks immediately when the clean BaridiMob PDF passes forensics.',
+    checkoutProd2Tag: 'Instant PDF Unlock',
+    checkoutKpiPending: 'Active / Review',
+    checkoutKpiConfirmed: 'Confirmed',
+    checkoutKpiRejected: 'Rejected',
+    checkoutEmptySessions: 'Click "Pay with BaridiMob" on any product to launch the live widget and watch sessions update here.',
+    checkoutOpenModalBtn: 'Open Modal',
+    checkoutSimNotifyBtn: 'Simulate Algérie Poste Alert',
+    checkoutManualApproveBtn: 'Approve',
+    checkoutNotifyBoxTitle: 'Layer-2 Algérie Poste Notification Tester',
+    checkoutNotifyPlaceholder: 'e.g. Received a BaridiMob transfer of 2547.00 DZD. Ref: 88429104',
+    checkoutNotifySendBtn: 'Inject Signal',
+    checkoutNotifyDebitBtn: 'Test Outgoing Debit (Ignored)',
+    checkoutWebhookTitle: 'Live Signed Webhook Stream (HMAC-SHA256)',
+    checkoutWebhookEmpty: 'Signed X-WasslCheck-Signature webhook payloads will stream here in real time.',
+    checkoutEmbedTitle: 'Deploy on Your Site in 2 Minutes',
+    checkoutEmbedSubtitle: '100% self-hosted via Docker or Node.js — includes Shadow-DOM widget & WordPress WooCommerce gateway.',
+    checkoutModalTitle: 'Complete BaridiMob Payment',
+    checkoutModalAmountLabel: 'Exact Amount to Transfer',
+    checkoutModalOffsetHint: 'Includes a unique dinar offset to match your order automatically',
+    checkoutModalRipLabel: 'Recipient RIP (Algérie Poste)',
+    checkoutModalUploadTitle: 'Upload original BaridiMob PDF receipt',
+    checkoutModalUploadSub: 'Drop a real PDF or trigger an instant sandbox scenario below',
+    checkoutModalQuickTests: 'Instant sandbox scenarios for this session:',
+    checkoutTestClean: 'Valid Matching PDF',
+    checkoutTestForged: 'Forged (iLovePDF)',
+    checkoutTestWrongRip: 'Wrong Recipient RIP',
+    checkoutTestReplay: 'Replay Same Receipt',
+    checkoutCopyCode: 'Copy Code',
     entryTitle: 'Verify Algerian payment receipts before you ship',
     entrySubtitle:
       'Instant client-side forensics for BaridiMob, ECCP & SATIM receipts — inspecting raw PDF internals, Mod-97 RIPs, official fees, ELA heatmaps, and replays.',

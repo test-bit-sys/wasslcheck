@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
@@ -99,12 +99,19 @@ export class CheckoutEngine {
     };
   }
 
+  private safeSecretEquals(provided: string | undefined, expected: string): boolean {
+    if (!provided) return false;
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
   isAdminAuthorized(apiKey: string | undefined): boolean {
-    return Boolean(apiKey && apiKey === this.adminApiKey);
+    return this.safeSecretEquals(apiKey, this.adminApiKey);
   }
 
   isSignalAuthorized(secret: string | undefined): boolean {
-    return Boolean(secret && secret === this.signalSecret);
+    return this.safeSecretEquals(secret, this.signalSecret);
   }
 
   private loadPersistedState(): void {
@@ -259,16 +266,9 @@ export class CheckoutEngine {
       throw new Error('Empty receipt payload');
     }
 
-    // Use Adobe-spec PDF.js text extraction alongside raw binary forensics so CIDFont / Identity-H / encrypted PDFs always extract cleanly
+    // 1. Run fast zero-dependency raw binary PDF/image forensics first
     let fallbackText = req.ocrText;
-    if (isPdfBytes(bytes)) {
-      const pdfJsText = await extractPdfTextWithPdfJs(bytes);
-      if (pdfJsText) {
-        fallbackText = fallbackText ? `${pdfJsText}\n${fallbackText}` : pdfJsText;
-      }
-    }
-
-    const report = await analyzeReceipt(
+    let report = await analyzeReceipt(
       {
         fileName: req.fileName || 'baridimob-receipt.pdf',
         mimeType: req.mimeType,
@@ -285,6 +285,35 @@ export class CheckoutEngine {
         now,
       }
     );
+
+    // 2. If PDF is encrypted (empty user password) or uses exotic CIDFont encodings that prevented field extraction,
+    // lazily invoke Adobe-spec PDF.js text fallback and re-score with the full extracted text!
+    if (
+      isPdfBytes(bytes) &&
+      (report.extractedFields.amountDzd === null || !report.extractedFields.receiverRip)
+    ) {
+      const pdfJsText = await extractPdfTextWithPdfJs(bytes);
+      if (pdfJsText) {
+        fallbackText = fallbackText ? `${pdfJsText}\n${fallbackText}` : pdfJsText;
+        report = await analyzeReceipt(
+          {
+            fileName: req.fileName || 'baridimob-receipt.pdf',
+            mimeType: req.mimeType,
+            bytes,
+            ocrText: fallbackText,
+          },
+          {
+            expectedReceiverRip: session.merchantRip,
+            expectedAmountDzd: session.payableAmountDzd,
+            replayStore: this.replayStore,
+            recordInReplayStore: false,
+            replaySalt: `wasslcheck-checkout-${this.merchantRip}`,
+            replayLabel: `${session.orderId} (${session.id})`,
+            now,
+          }
+        );
+      }
+    }
 
     const findingCodes = report.findings.map((f) => f.code);
     session.receiptSummary = {
