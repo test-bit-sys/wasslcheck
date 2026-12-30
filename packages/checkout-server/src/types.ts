@@ -16,9 +16,11 @@ export type ConfirmationMethod =
 
 export interface CheckoutSession {
   id: string;
+  paymentPath: string;
   orderId: string;
   description: string;
   customerEmail?: string;
+  returnUrl?: string;
   merchantRip: string;
   baseAmountDzd: number;
   uniqueOffsetDzd: number;
@@ -58,6 +60,7 @@ export interface CreateSessionRequest {
   baseAmountDzd: number;
   description?: string;
   customerEmail?: string;
+  returnUrl?: string;
   useUniqueAmount?: boolean;
   requireBankSignal?: boolean;
   autoApproveMaxDzd?: number;

@@ -32,6 +32,9 @@ const server = createCheckoutHttpServer({
 
 server.listen(port, host, () => {
   console.log(`\n✓ WasslCheck Self-Hosted BaridiMob Checkout Server running at http://${host}:${port}/`);
+  console.log(`  Admin Panel:   http://${host}:${port}/admin`);
+  console.log(`  Hosted Pay:    http://${host}:${port}/pay/<sessionId>`);
+  console.log(`  JS Widget:     http://${host}:${port}/wasslcheck-checkout.js`);
   console.log(`  Merchant RIP:  ${engine.getMerchantPublicInfo().merchantRip}`);
   console.log(`  Demo Sandbox:  ${demoMode ? 'ENABLED (live storefront at /)' : 'DISABLED (production auth enforced)'}\n`);
 });

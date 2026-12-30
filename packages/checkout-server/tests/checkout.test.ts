@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import type { AddressInfo } from 'node:net';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ccpToRip } from '@wasslcheck/core';
 import {
   CheckoutEngine,
+  createCheckoutHttpServer,
   parseAlgeriePosteNotification,
   signWebhookPayload,
   verifyWebhookSignature,
 } from '../src/index.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const MERCHANT_RIP = ccpToRip('200').rip; // 00799999000000020091
 const OTHER_RIP = ccpToRip('1012344597').rip;
@@ -245,5 +251,125 @@ describe('CheckoutEngine — Dual-Tier BaridiMob Automated Verification', () => 
     expect(res.session.status).toBe('CONFIRMED');
     expect(res.session.confirmationMethod).toBe('forensic_auto_approve');
     expect(deliveredWebhooks.some((w) => w.headers['X-WasslCheck-Event'] === 'payment.confirmed')).toBe(true);
+  });
+
+  it('validates returnUrl strictly (allows https:// and blocks javascript: XSS schemes)', () => {
+    const { engine } = makeEngine();
+    const ok = engine.createSession(
+      { orderId: 'ORD-URL-OK', baseAmountDzd: 1200, returnUrl: 'https://store.dz/thanks?ok=1' },
+      now
+    );
+    expect(ok.returnUrl).toBe('https://store.dz/thanks?ok=1');
+    expect(ok.paymentPath).toBe(`/pay/${ok.id}`);
+
+    expect(() =>
+      engine.createSession(
+        { orderId: 'ORD-URL-BAD', baseAmountDzd: 1200, returnUrl: 'javascript:alert(1)' },
+        now
+      )
+    ).toThrow(/returnUrl/i);
+  });
+});
+
+describe('HTTP Server — Hosted Payment Links (/pay/:id), Admin Panel (/admin) & Production Auth', () => {
+  it('enforces X-WasslCheck-Admin-Key & X-WasslCheck-Signal-Secret and serves /admin, /pay/:id & widget aliases', async () => {
+    const engine = new CheckoutEngine({
+      merchantRip: MERCHANT_RIP,
+      merchantName: 'DZ Pro Shop',
+      webhookSecret: 'whsec_prod_123',
+      signalSecret: 'sigsec_prod_456',
+      adminApiKey: 'admin_prod_789',
+      defaultRequireBankSignal: true,
+    });
+
+    const widgetPath = resolve(__dirname, '../../checkout-widget/dist/wasslcheck-checkout.js');
+    const server = createCheckoutHttpServer({
+      engine,
+      widgetBundlePath: widgetPath,
+      enableDemoEndpoints: false, // Production mode!
+    });
+
+    await new Promise<void>((res) => server.listen(0, '127.0.0.1', () => res()));
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      // 1. /admin renders cleanly without exposing data
+      const adminPage = await fetch(`${base}/admin`);
+      expect(adminPage.status).toBe(200);
+      expect(await adminPage.text()).toContain('WASSLCHECK_ADMIN_KEY');
+
+      // 2. Unauthenticated POST /api/v1/sessions is blocked in production mode
+      const unauth = await fetch(`${base}/api/v1/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: 'ORD-NOAUTH', baseAmountDzd: 2500 }),
+      });
+      expect(unauth.status).toBe(401);
+
+      // 3. Authenticated POST /api/v1/sessions creates session & Hosted Payment Link
+      const createdRes = await fetch(`${base}/api/v1/sessions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-WasslCheck-Admin-Key': 'admin_prod_789',
+        },
+        body: JSON.stringify({
+          orderId: 'ORD-HOSTED-1',
+          baseAmountDzd: 2500,
+          description: 'Pro Subscription',
+          returnUrl: 'https://dzpro.example/done',
+        }),
+      });
+      expect(createdRes.status).toBe(201);
+      const { session } = (await createdRes.json()) as {
+        session: { id: string; paymentPath: string; payableAmountDzd: number; merchantRip: string };
+      };
+      expect(session.paymentPath).toBe(`/pay/${session.id}`);
+
+      // 4. GET /pay/:sessionId renders hosted mobile-first BaridiMob page with exact amount & RIP
+      const payPage = await fetch(`${base}${session.paymentPath}`);
+      expect(payPage.status).toBe(200);
+      const payHtml = await payPage.text();
+      expect(payHtml).toContain(session.merchantRip);
+      expect(payHtml).toContain(session.payableAmountDzd.toFixed(2));
+      expect(payHtml).not.toContain('data-demo='); // Sandbox buttons NEVER shown in production!
+
+      // 5. Unknown session returns 404
+      const missingPay = await fetch(`${base}/pay/wcs_does_not_exist`);
+      expect(missingPay.status).toBe(404);
+
+      // 6. Bank notification endpoint enforces X-WasslCheck-Signal-Secret
+      const badSig = await fetch(`${base}/api/v1/signals/bank-notification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-WasslCheck-Signal-Secret': 'wrong' },
+        body: JSON.stringify({
+          source: 'android_notification',
+          messageText: `تم استلام تحويل بمبلغ ${session.payableAmountDzd} دج`,
+        }),
+      });
+      expect(badSig.status).toBe(401);
+
+      const goodSig = await fetch(`${base}/api/v1/signals/bank-notification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-WasslCheck-Signal-Secret': 'sigsec_prod_456' },
+        body: JSON.stringify({
+          source: 'android_notification',
+          messageText: `بريد الجزائر: تم استلام تحويل بمبلغ ${session.payableAmountDzd.toFixed(2)} دج`,
+        }),
+      });
+      expect(goodSig.status).toBe(200);
+      const sigJson = (await goodSig.json()) as { matched: boolean; session?: { status: string } };
+      expect(sigJson.matched).toBe(true);
+      expect(sigJson.session?.status).toBe('CONFIRMED');
+
+      // 7. Both widget paths work
+      const w1 = await fetch(`${base}/wasslcheck-checkout.js`);
+      const w2 = await fetch(`${base}/widget/wasslcheck-checkout.js`);
+      expect(w1.status).toBe(200);
+      expect(w2.status).toBe(200);
+    } finally {
+      await new Promise<void>((res) => server.close(() => res()));
+    }
   });
 });

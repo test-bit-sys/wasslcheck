@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>مثال تضمين ودجت WasslCheck في صفحة HTML بسيطة</title>
+    <style>
+      body { font-family: system-ui, sans-serif; background: #f7f7f5; color: #111315; padding: 40px 20px; }
+      .box { max-width: 480px; margin: 0 auto; background: #fff; border: 1px solid #e6e6e2; border-radius: 14px; padding: 24px; }
+      button { background: #0b5d47; color: #fff; border: none; padding: 11px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div class="box">
+      <h2>مثال ربط موقعك بـ WasslCheck Checkout</h2>
+      <p>يفتح هذا الزر نافذة الدفع المعزولة بـ Shadow DOM مباشرة من خادم WasslCheck الخاص بك.</p>
+      <button id="pay-btn">ادفع 2,500 دج عبر BaridiMob</button>
+    </div>
+
+    <!-- استبدل الرابط بعنوان خادم WasslCheck الخاص بك -->
+    <script src="http://127.0.0.1:4242/wasslcheck-checkout.js"></script>
+    <script>
+      const SERVER_URL = 'http://127.0.0.1:4242';
+
+      document.getElementById('pay-btn').onclick = async () => {
+        // ملاحظة إنتاجية: أنشئ الجلسة من خادم موقعك (Backend) وليس من المتصفح عندما يكون WASSLCHECK_DEMO=false
+        const res = await fetch(SERVER_URL + '/api/v1/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: 'DEMO-' + Date.now().toString().slice(-5),
+            baseAmountDzd: 2500,
+            description: 'منتج رقمي تجريبي',
+            requireBankSignal: true
+          })
+        });
+        const { session } = await res.json();
+
+        window.WasslCheckCheckout.open({
+          apiBase: SERVER_URL,
+          sessionId: session.id,
+          locale: 'ar',
+          onConfirmed: (confirmed) => {
+            alert('تم تأكيد الطلب ' + confirmed.orderId + ' بنجاح!');
+          }
+        });
+      };
+    </script>
+  </body>
+</html>

@@ -6,7 +6,34 @@
 
 ---
 
-## الخيار 1: تطبيق Android خفيف (Kotlin `NotificationListenerService`)
+## الخيار الأسهل (بدون برمجة — 3 دقائق): تطبيق MacroDroid على أندرويد
+
+إذا كنت لا تريد بناء تطبيق أندرويد بنفسك، يمكنك أتمتة الطبقة الثانية (التأكيد المزدوج 100%) خلال 3 دقائق عبر تطبيق **MacroDroid** على هاتف أندرويد الذي يستقبل إشعارات BaridiMob أو رسائل SMS من Algérie Poste:
+
+1. افتح **MacroDroid** ← اضغط **Add Macro**.
+2. **Trigger (المُشغّل):**
+   * اختر `Device Events` ← `Notification` ← `Notification Received`.
+   * اختر تطبيق **BaridiMob** (و/أو تطبيق الرسائل SMS مع فلتر النص `Algérie Poste` أو `BaridiMob`).
+3. **Action (الإجراء):**
+   * اختر `Web Interactions` ← `HTTP Request`.
+   * **Method:** `POST`
+   * **URL:** `https://pay.yourstore.dz/api/v1/signals/bank-notification`
+   * **Headers:**
+     * `Content-Type: application/json`
+     * `X-WasslCheck-Signal-Secret: <قيمة WASSLCHECK_SIGNAL_SECRET من ملف .env>`
+   * **Body (JSON):**
+     ```json
+     {
+       "source": "android_notification",
+       "senderLabel": "{not_app_name}",
+       "messageText": "{not_title}: {not_text}"
+     }
+     ```
+4. احفظ الماكرو! الآن كلما وصل تحويل BaridiMob لحسابك، يطابق خادم WasslCheck المبلغ الفريد تلقائياً، يتجاهل أي إشعار خصم صادر (`تم خصم` / `débité`)، ويؤكد طلب الزبون مع إرسال Webhook موقّع.
+
+---
+
+## الخيار 1 (للمطورين): تطبيق Android خفيف (Kotlin `NotificationListenerService`)
 
 ```kotlin
 package dz.wasslcheck.forwarder

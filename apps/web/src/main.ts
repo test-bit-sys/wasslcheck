@@ -67,7 +67,7 @@ const state: {
   checkoutAutoLimitInput: string;
   checkoutCustomAmountInput: string;
   checkoutNotifyText: string;
-  checkoutSnippetTab: 'widget' | 'docker' | 'woocommerce';
+  checkoutSnippetTab: 'link' | 'widget' | 'php' | 'nextjs' | 'docker' | 'woocommerce';
   checkoutBusy: boolean;
 } = {
   locale: 'ar',
@@ -89,7 +89,7 @@ const state: {
   checkoutAutoLimitInput: '1000',
   checkoutCustomAmountInput: '4500',
   checkoutNotifyText: '',
-  checkoutSnippetTab: 'widget',
+  checkoutSnippetTab: 'link',
   checkoutBusy: false,
 };
 
@@ -926,40 +926,84 @@ npm run cli -- fingerprint ./genuine-baridimob.pdf --issuer baridimob</pre>
   `;
 }
 
-function getIntegrationSnippet(tab: 'widget' | 'docker' | 'woocommerce'): string {
+function getIntegrationSnippet(
+  tab: 'link' | 'widget' | 'php' | 'nextjs' | 'docker' | 'woocommerce'
+): string {
+  if (tab === 'link') {
+    return `# Zero-Code Hosted Payment Links (WhatsApp / Instagram / YouCan / Shopify)
+1. Open your self-hosted Merchant Admin Panel: https://pay.yourdomain.dz/admin
+2. Click "توليد رابط الدفع الآلي" -> Instant hosted URL:
+   https://pay.yourdomain.dz/pay/wcs_a1b2c3d4
+3. Share via WhatsApp or link it to any "Pay with BaridiMob" button — zero JS needed!`;
+  }
+  if (tab === 'php') {
+    return `<?php // Laravel / PHP — Create Session & Redirect to Hosted Page
+$ch = curl_init("https://pay.yourdomain.dz/api/v1/sessions");
+curl_setopt_array($ch, [
+  CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true,
+  CURLOPT_HTTPHEADER => [
+    "Content-Type: application/json",
+    "X-WasslCheck-Admin-Key: " . getenv("WASSLCHECK_ADMIN_KEY")
+  ],
+  CURLOPT_POSTFIELDS => json_encode([
+    "orderId" => "ORD-2026-501",
+    "baseAmountDzd" => 2500,
+    "returnUrl" => "https://yourstore.dz/thanks"
+  ])
+]);
+$res = json_decode(curl_exec($ch), true);
+header("Location: https://pay.yourdomain.dz" . $res["session"]["paymentPath"]);`;
+  }
+  if (tab === 'nextjs') {
+    return `// Next.js App Router / Node.js — Create Payment Link (see examples/nextjs-node/route.ts)
+const res = await fetch("https://pay.yourdomain.dz/api/v1/sessions", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "X-WasslCheck-Admin-Key": process.env.WASSLCHECK_ADMIN_KEY!,
+  },
+  body: JSON.stringify({
+    orderId: "ORD-2026-501",
+    baseAmountDzd: 2500,
+    returnUrl: "https://yourstore.dz/thanks",
+  }),
+});
+const { session } = await res.json();
+const hostedUrl = "https://pay.yourdomain.dz" + session.paymentPath;`;
+  }
   if (tab === 'docker') {
     return `# 1. Clone WasslCheck & configure your RIP + secrets
 git clone https://github.com/test-bit-sys/wasslcheck.git
 cd wasslcheck
 cp .env.example .env
 
-# 2. Launch self-hosted BaridiMob Checkout Server on port 4242
+# 2. Launch self-hosted BaridiMob Checkout Server + /admin + /pay/:id
 docker compose up -d --build
 
-# 3. Verify health endpoint
+# 3. Open Admin Dashboard -> https://pay.yourdomain.dz/admin
 curl http://127.0.0.1:4242/health`;
   }
   if (tab === 'woocommerce') {
     return `# WordPress / WooCommerce Automatic BaridiMob Gateway
-1. Zip folder: plugins/woocommerce-wasslcheck/
+1. Generate ready-to-upload ZIP: npm run package:woo (dist/wasslcheck-woocommerce.zip)
 2. WP Admin -> Plugins -> Add New -> Upload Plugin -> Activate
 3. WooCommerce -> Settings -> Payments -> WasslCheck BaridiMob:
    - Checkout Server URL: https://pay.yourdomain.dz
-   - Admin API Key:       (from your .env WASSLCHECK_ADMIN_API_KEY)
-   - Webhook Secret:      (from your .env WASSLCHECK_WEBHOOK_SECRET)
-4. Set WASSLCHECK_WEBHOOK_URL in .env to:
+   - Admin API Key:       (WASSLCHECK_ADMIN_KEY from your .env)
+   - Webhook Secret:      (WASSLCHECK_WEBHOOK_SECRET from your .env)
+4. Automatic Webhook Endpoint:
    https://yourstore.dz/wp-json/wasslcheck/v1/webhook`;
   }
-  return `<!-- 1. Include Shadow-DOM Widget from your self-hosted WasslCheck server -->
-<script src="https://pay.yourdomain.dz/widget/wasslcheck-checkout.js"></script>
+  return `<!-- Include Shadow-DOM Widget from your self-hosted WasslCheck server -->
+<script src="https://pay.yourdomain.dz/wasslcheck-checkout.js"></script>
 
 <button onclick="payWithBaridiMob()">Pay 2,500 DZD via BaridiMob</button>
 
 <script>
-async function payWithBaridiMob() {
-  // Created server-side via POST /api/v1/checkout/sessions
+function payWithBaridiMob() {
+  // Created server-side via POST /api/v1/sessions
   WasslCheckCheckout.open({
-    serverUrl: 'https://pay.yourdomain.dz',
+    apiBase: 'https://pay.yourdomain.dz',
     sessionId: 'wcs_your_session_id',
     locale: 'ar',
     onConfirmed: (session) => {
@@ -1419,8 +1463,17 @@ function renderCheckoutTab(): string {
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <div class="snippet-tabs" role="tablist">
             <button type="button" class="snippet-tab ${
+              state.checkoutSnippetTab === 'link' ? 'active' : ''
+            }" data-snippet-tab="link">Hosted Link</button>
+            <button type="button" class="snippet-tab ${
               state.checkoutSnippetTab === 'widget' ? 'active' : ''
             }" data-snippet-tab="widget">JS Widget</button>
+            <button type="button" class="snippet-tab ${
+              state.checkoutSnippetTab === 'php' ? 'active' : ''
+            }" data-snippet-tab="php">Laravel / PHP</button>
+            <button type="button" class="snippet-tab ${
+              state.checkoutSnippetTab === 'nextjs' ? 'active' : ''
+            }" data-snippet-tab="nextjs">Next.js</button>
             <button type="button" class="snippet-tab ${
               state.checkoutSnippetTab === 'docker' ? 'active' : ''
             }" data-snippet-tab="docker">Docker</button>
@@ -1904,7 +1957,13 @@ function bindEvents(): void {
   // Snippet switcher & copy
   document.querySelectorAll<HTMLButtonElement>('[data-snippet-tab]').forEach((btn) => {
     btn.onclick = () => {
-      const tab = btn.dataset.snippetTab as 'widget' | 'docker' | 'woocommerce';
+      const tab = btn.dataset.snippetTab as
+        | 'link'
+        | 'widget'
+        | 'php'
+        | 'nextjs'
+        | 'docker'
+        | 'woocommerce';
       state.checkoutSnippetTab = tab;
       render();
     };

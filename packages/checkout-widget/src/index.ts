@@ -22,7 +22,9 @@ export interface PublicCheckoutSession {
 }
 
 export interface OpenCheckoutOptions {
-  apiBase: string;
+  apiBase?: string;
+  /** Backwards-compatible alias for apiBase */
+  serverUrl?: string;
   sessionId: string;
   locale?: 'ar' | 'fr' | 'en';
   sandboxMode?: boolean;
@@ -151,7 +153,7 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
 export function open(options: OpenCheckoutOptions): { close: () => void } {
   const locale = options.locale ?? 'ar';
   const isAr = locale === 'ar';
-  const apiBase = options.apiBase.replace(/\/$/, '');
+  const apiBase = (options.apiBase ?? options.serverUrl ?? '').replace(/\/$/, '');
 
   const host = document.createElement('div');
   host.setAttribute('data-wasslcheck-checkout', options.sessionId);

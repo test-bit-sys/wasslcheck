@@ -46,11 +46,12 @@ flowchart LR
 * **الفحص البصري للقطات الشاشة (`Image & ELA Heatmap`):** رصد ترويسات `Photoshop APP13/8BIM` و`PNG tEXt` وحساب **خريطة حرارية ELA** موضعية لكشف رقع التغطية المسطحة وتشوّهات البكسل.
 * **سجل منع التكرار بدون بيانات شخصية (`Zero-PII Replay Guard`):** بصمات `SHA-256` مشفّرة (`Salted`) + بصمة بصرية `64-bit dHash` تقاوم إعادة ضغط واتساب وماسنجر.
 
-### 2. بوابة الدفع الآلي ذاتية الاستضافة (`Checkout Server` + `Widget` + `WooCommerce`)
+### 2. بوابة الدفع الآلي ذاتية الاستضافة (`Checkout Server` + `Hosted Links` + `Admin Panel` + `Widget` + `WooCommerce`)
+* **روابط دفع جاهزة بدون كود (`/pay/:id`) + لوحة تحكم تاجر محمية (`/admin`):** ولّد رابط دفع فوري لواتساب أو إنستغرام أو YouCan أو Shopify خلال ثانيتين مع زر مشاركة واتساب وإعادة توجيه تلقائي بعد الدفع (`returnUrl`).
 * **مبلغ فريد تلقائي (`Unique Dinar Offset`):** إضافة فرق رمزي (`+1` إلى `+99 دج`) لربط كل طلب بتحويله بدقة 100%.
-* **تأكيد مزدوج (Layer 1 + Layer 2):** فحص جنائي فوري للوصل + مطابقة إشعار بريد الجزائر الوارد (مع رفض تلقائي لإشعارات الخصم الصادر).
+* **تأكيد مزدوج (Layer 1 + Layer 2):** فحص جنائي فوري للوصل + مطابقة إشعار بريد الجزائر الوارد عبر **MacroDroid (في 3 دقائق بدون برمجة)** أو تطبيق Kotlin أو IMAP، مع رفض تلقائي لإشعارات الخصم الصادر.
 * **أمان بمستوى الإنتاج:** توقيع Webhooks بـ **HMAC-SHA256** (`X-WasslCheck-Signature: t=...,v1=...`)، مقارنة مفاتيح مقاومة لهجمات التوقيت (`crypto.timingSafeEqual`)، حماية SSRF، واستخراج نصوص fallback عبر `pdfjs-dist` لوصولات BaridiMob المشفّرة.
-* **جاهز للإدماج:** ودجت JavaScript معزول بـ **Shadow DOM** (`wasslcheck-checkout.js`)، إضافة **WordPress / WooCommerce** جاهزة، ومخطط تطبيق Android `NotificationListenerService`.
+* **جاهز للإدماج:** ودجت JavaScript معزول بـ **Shadow DOM** (`/wasslcheck-checkout.js`)، أمثلة جاهزة للنسخ لـ **Laravel/PHP** و**Next.js/Node** و**HTML** في مجلد `examples/`، وإضافة **WordPress / WooCommerce** مع أمر `npm run package:woo` لتوليد ملف ZIP جاهز للرفع.
 
 ---
 
@@ -68,8 +69,14 @@ wasslcheck/
 │   └── extension/       # @wasslcheck/extension       — إضافة Chrome/Edge (Manifest V3) لـ WhatsApp Web وMessenger
 ├── plugins/
 │   └── woocommerce-wasslcheck/ # إضافة WordPress / WooCommerce جاهزة للتنصيب وتأكيد الطلبات تلقائياً
+├── examples/
+│   ├── laravel-php/            # كود ربط إنتاجي لـ Laravel / PHP (إنشاء رابط دفع + التحقق من HMAC Webhook)
+│   ├── nextjs-node/            # كود ربط إنتاجي لـ Next.js App Router / Node.js
+│   └── html-static/            # صفحة HTML خالصة لتضمين الودجت المعزول
 ├── docs/
-│   └── android-notification-listener.md # مخطط مُرحّل إشعارات أندرويد وIMAP للتأكيد المزدوج 100%
+│   └── android-notification-listener.md # دليل MacroDroid بدون برمجة (3 دقائق) + Kotlin + IMAP
+├── scripts/
+│   └── package-woocommerce.mjs          # توليد حزمة dist/wasslcheck-woocommerce.zip جاهزة للرفع
 ├── Dockerfile & docker-compose.yml      # استضافة ذاتية بأمر واحد عبر Docker
 └── .env.example                         # قالب المتغيرات البيئية لخادم الدفع
 ```
@@ -103,13 +110,17 @@ docker compose up -d --build
 curl http://127.0.0.1:4242/health
 ```
 
-### ج. التضمين في أي موقع HTML / React / Vue
+### ج. التضمين في أي موقع HTML / React / Vue / Laravel / Next.js
 
+**1. بدون كود (روابط دفع جاهزة):** افتح لوحة التاجر `https://pay.yourdomain.dz/admin` ← أنشئ رابط دفع فوري `https://pay.yourdomain.dz/pay/wcs_...` وشاركه في واتساب أو YouCan أو Shopify.
+
+**2. تضمين الودجت المعزول داخل موقعك:**
 ```html
-<script src="https://pay.yourdomain.dz/widget/wasslcheck-checkout.js"></script>
+<script src="https://pay.yourdomain.dz/wasslcheck-checkout.js"></script>
 <script>
+  // sessionId يُنشأ من خادم موقعك عبر POST /api/v1/sessions (انظر مجلد examples/)
   WasslCheckCheckout.open({
-    serverUrl: 'https://pay.yourdomain.dz',
+    apiBase: 'https://pay.yourdomain.dz',
     sessionId: 'wcs_created_from_your_backend',
     locale: 'ar',
     onConfirmed: (session) => {
@@ -118,6 +129,8 @@ curl http://127.0.0.1:4242/health
   });
 </script>
 ```
+
+**3. متجر WordPress / WooCommerce:** شغّل `npm run package:woo` لتوليد ملف `dist/wasslcheck-woocommerce.zip` ثم ارفعه مباشرة من لوحة WordPress (`Plugins → Add New → Upload Plugin`).
 
 ### د. أداة سطر الأوامر (CLI)
 

@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { resolve } from 'node:path';
 import { ccpToRip } from '@wasslcheck/core';
 import type { CheckoutEngine } from './engine.js';
+import { renderAdminDashboardHtml, renderHostedPaymentPageHtml } from './hosted-pages.js';
 import type {
   BankNotificationSignalRequest,
   CreateSessionRequest,
@@ -115,15 +116,62 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
     }
 
     try {
-      // Static Demo Storefront HTML
-      if (method === 'GET' && path === '/' && demoHtmlPath && existsSync(demoHtmlPath)) {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(readFileSync(demoHtmlPath, 'utf-8'));
+      // Static Demo Storefront HTML (in demo mode) or redirect to /admin in production
+      if (method === 'GET' && path === '/') {
+        if (enableDemoEndpoints && demoHtmlPath && existsSync(demoHtmlPath)) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(readFileSync(demoHtmlPath, 'utf-8'));
+          return;
+        }
+        res.writeHead(302, { Location: '/admin' });
+        res.end();
         return;
       }
 
-      // Serve embeddable Shadow-DOM Checkout Widget JS bundle
-      if (method === 'GET' && path === '/wasslcheck-checkout.js' && widgetBundlePath && existsSync(widgetBundlePath)) {
+      // Production-ready Merchant Admin Dashboard & Payment Link Generator
+      if (method === 'GET' && (path === '/admin' || path === '/admin/')) {
+        const info = engine.getMerchantPublicInfo();
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(
+          renderAdminDashboardHtml({
+            merchantName: info.merchantName,
+            merchantRip: info.merchantRip,
+            demoMode: enableDemoEndpoints,
+          })
+        );
+        return;
+      }
+
+      // Hosted No-Code BaridiMob Payment Page: GET /pay/:sessionId
+      const payMatch = path.match(/^\/pay\/([A-Za-z0-9_-]+)$/);
+      if (method === 'GET' && payMatch) {
+        const session = engine.getSession(payMatch[1]);
+        if (!session) {
+          res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(
+            '<!doctype html><html lang="ar" dir="rtl"><body style="font-family:system-ui;padding:48px;text-align:center;"><h2>رابط الدفع غير موجود أو منتهي الصلاحية</h2><p>تواصل مع التاجر للحصول على رابط دفع جديد.</p></body></html>'
+          );
+          return;
+        }
+        const { webhookUrl: _hidden, ...publicSession } = session;
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(
+          renderHostedPaymentPageHtml({
+            session: publicSession,
+            merchantName: engine.getMerchantPublicInfo().merchantName,
+            sandboxMode: enableDemoEndpoints,
+          })
+        );
+        return;
+      }
+
+      // Serve embeddable Shadow-DOM Checkout Widget JS bundle (supports both /wasslcheck-checkout.js & /widget/wasslcheck-checkout.js)
+      if (
+        method === 'GET' &&
+        (path === '/wasslcheck-checkout.js' || path === '/widget/wasslcheck-checkout.js') &&
+        widgetBundlePath &&
+        existsSync(widgetBundlePath)
+      ) {
         res.writeHead(200, {
           'Content-Type': 'application/javascript; charset=utf-8',
           'Access-Control-Allow-Origin': corsOrigin,
@@ -140,6 +188,16 @@ export function createCheckoutHttpServer(options: HttpServerOptions): Server {
 
       const adminKey = req.headers['x-wasslcheck-admin-key'] as string | undefined;
       const signalSecret = req.headers['x-wasslcheck-signal-secret'] as string | undefined;
+
+      // Admin authentication check for /admin login screen
+      if (method === 'GET' && path === '/api/v1/auth-check') {
+        if (!enableDemoEndpoints && !engine.isAdminAuthorized(adminKey)) {
+          sendJson(res, 401, { ok: false, error: 'Unauthorized: invalid X-WasslCheck-Admin-Key' }, corsOrigin);
+          return;
+        }
+        sendJson(res, 200, { ok: true, ...engine.getMerchantPublicInfo() }, corsOrigin);
+        return;
+      }
 
       // POST /api/v1/sessions (Create checkout session)
       if (method === 'POST' && path === '/api/v1/sessions') {

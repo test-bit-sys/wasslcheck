@@ -119,6 +119,7 @@ export class CheckoutEngine {
     try {
       const parsed = JSON.parse(readFileSync(this.storagePath, 'utf-8')) as Partial<PersistedState>;
       for (const s of parsed.sessions ?? []) {
+        if (!s.paymentPath) s.paymentPath = `/pay/${s.id}`;
         this.sessions.set(s.id, s);
       }
       for (const r of parsed.replayRecords ?? []) {
@@ -185,6 +186,19 @@ export class CheckoutEngine {
     return candidates[randIndex];
   }
 
+  private sanitizeReturnUrl(raw?: string): string | undefined {
+    if (!raw || raw.trim().length === 0) return undefined;
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        throw new Error('returnUrl must use http:// or https://');
+      }
+      return parsed.toString();
+    } catch {
+      throw new Error('Invalid returnUrl: must be a valid http:// or https:// URL');
+    }
+  }
+
   createSession(req: CreateSessionRequest, now = new Date()): CheckoutSession {
     this.expireStaleSessions(now);
 
@@ -199,12 +213,16 @@ export class CheckoutEngine {
     const uniqueOffsetDzd = useUnique ? this.allocateUniqueOffset(req.baseAmountDzd, now) : 0;
     const payableAmountDzd = Math.round((req.baseAmountDzd + uniqueOffsetDzd) * 100) / 100;
     const ttlMinutes = Math.min(180, Math.max(5, req.ttlMinutes ?? 30));
+    const id = `wcs_${randomBytes(9).toString('hex')}`;
+    const safeReturnUrl = this.sanitizeReturnUrl(req.returnUrl);
 
     const session: CheckoutSession = {
-      id: `wcs_${randomBytes(9).toString('hex')}`,
+      id,
+      paymentPath: `/pay/${id}`,
       orderId: req.orderId.trim(),
       description: req.description?.trim() || `Order ${req.orderId.trim()}`,
       customerEmail: req.customerEmail?.trim() || undefined,
+      returnUrl: safeReturnUrl,
       merchantRip: this.merchantRip,
       baseAmountDzd: req.baseAmountDzd,
       uniqueOffsetDzd,

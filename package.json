@@ -14,7 +14,8 @@
     "typecheck": "npm run typecheck --workspace=@wasslcheck/core && npm run typecheck --workspace=@wasslcheck/cli && npm run typecheck --workspace=@wasslcheck/checkout-widget && npm run typecheck --workspace=@wasslcheck/checkout-server && npm run typecheck --workspace=@wasslcheck/web && npm run typecheck --workspace=@wasslcheck/extension",
     "dev:web": "npm run dev --workspace=@wasslcheck/web",
     "dev:checkout": "npm run start --workspace=@wasslcheck/checkout-server",
-    "cli": "npm run start --workspace=@wasslcheck/cli --"
+    "cli": "npm run start --workspace=@wasslcheck/cli --",
+    "package:woo": "node scripts/package-woocommerce.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
